@@ -88,15 +88,7 @@ def main():
                 print(f'  [supabase] upsert error on {table}: {r.status_code} {r.text[:200]}')
 
     from nba_api.stats.endpoints import leaguegamelog, leaguedashteamstats
-    try:
-        from nba_api.stats.library.http import STATS_HEADERS
-    except ImportError:
-        from nba_api.library.http import STATS_HEADERS
-    STATS_HEADERS.update({
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-        'Referer': 'https://www.wnba.com/', 'Origin': 'https://www.wnba.com',
-        'x-nba-stats-origin': 'stats', 'x-nba-stats-token': 'true',
-    })
+    # nba_api's default STATS_HEADERS are used as-is (see fetch_nba_stats.py).
 
     SEASON = '2026'
     LEAGUE = '10'

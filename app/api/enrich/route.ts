@@ -10,6 +10,7 @@
 import { NextResponse } from 'next/server'
 import { supabase, safeQuery } from '@/lib/supabase'
 import { TEAM_ABBR, normalizeTeamAbbr } from '@/lib/team-abbr'
+import { fetchEspnSpreads } from '@/lib/espn-odds'
 import { fetchEspnRosters, resolvePlayerTeam } from '@/lib/rosters'
 import { requireCronAuth } from '@/lib/api-auth'
 import { logger } from '@/lib/logger'
@@ -81,54 +82,6 @@ async function fetchEspnInjuries(): Promise<Map<string, EspnInjury>> {
     }
   } catch {
     // ESPN unreachable — return empty map, all players treated as active
-  }
-  return map
-}
-
-interface GameOdds { spread: number; total: number | null }
-
-/** Fetch today's game spreads + O/U totals from ESPN scoreboard. */
-async function fetchEspnSpreads(): Promise<Map<string, GameOdds>> {
-  const map = new Map<string, GameOdds>()
-  try {
-    const res = await fetch(
-      'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard',
-      { next: { revalidate: 3600 } }
-    )
-    if (!res.ok) return map
-
-    const data = await res.json() as {
-      events?: Array<{
-        competitions?: Array<{
-          competitors?: Array<{ homeAway?: string; team?: { abbreviation?: string } }>
-          odds?: Array<{ details?: string; overUnder?: number }>
-        }>
-      }>
-    }
-
-    for (const event of data.events ?? []) {
-      for (const comp of event.competitions ?? []) {
-        // ESPN codes (GS, NY, ...) -> canonical, so TEAM_ABBR-based lookups match
-        const home = normalizeTeamAbbr(comp.competitors?.find((c) => c.homeAway === 'home')?.team?.abbreviation)
-        const away = normalizeTeamAbbr(comp.competitors?.find((c) => c.homeAway === 'away')?.team?.abbreviation)
-        if (!home || !away) continue
-
-        const oddsEntry = comp.odds?.[0]
-        const details   = oddsEntry?.details ?? ''
-        const match     = details.match(/-?\d+(\.\d+)?/)
-        if (!match) continue
-
-        const spread = Math.abs(parseFloat(match[0]))
-        if (isNaN(spread)) continue
-
-        const total = oddsEntry?.overUnder != null ? Number(oddsEntry.overUnder) : null
-        const entry: GameOdds = { spread, total }
-        map.set(`${home}|${away}`, entry)
-        map.set(`${away}|${home}`, entry)
-      }
-    }
-  } catch {
-    // ESPN unreachable — return empty map
   }
   return map
 }
@@ -424,7 +377,7 @@ async function runEnrichment(force = false) {
     fetchEspnSpreads(),                                                                           // already has internal try/catch
     fetchEspnInjuries(),                                                                          // already has internal try/catch
     fetchYesterdayTeams(),                                                                        // already has internal try/catch
-    soft(safeQuery(supabase.from('sim_3pm').select('player_name, opponent, p_over, p_under, sim_mean, sim_std').eq('game_date', new Date().toISOString().slice(0, 10)), 'load sim_3pm'), [], 'sim 3pm'),
+    soft(safeQuery(supabase.from('sim_3pm').select('player_name, opponent, p_over, p_under, sim_mean, sim_std').eq('game_date', new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })), 'load sim_3pm'), [], 'sim 3pm'),
     soft(safeQuery(supabase.from('prop_grades').select('stat_type, direction, hit').gte('game_date', minGradeDate).not('hit', 'is', null), 'load calibration grades'), [], 'calibration grades'),
     fetchEspnRosters(),                                                                           // never throws; empty map -> game-log fallback
   ])

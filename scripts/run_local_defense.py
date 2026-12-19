@@ -1,4 +1,4 @@
-r"""Daily NBA defense + positions refresh, run from a home PC.
+r"""Daily NBA defense + positions + 3PM sim refresh, run from a home PC.
 
 stats.nba.com times out from GitHub Actions runners (cloud IPs), so the
 daily-stats workflow can't refresh team_defense_stats. Windows Task Scheduler
@@ -24,6 +24,9 @@ LOG_DIR = os.path.join(REPO, '.logs')
 STEPS = [
     ('team defense + DVP', ['fetch_nba_stats.py', '--defense-only']),
     ('player positions', ['fetch_player_positions.py']),
+    # 3PM shot-chart sim also needs stats.nba.com (times out from GitHub). Runs
+    # ~8am ET, after overnight props exist, so midday/pretip enrich pick it up.
+    ('3pm sim', ['sim_3pm.py']),
     ('freshness check', ['check_data_freshness.py']),
 ]
 

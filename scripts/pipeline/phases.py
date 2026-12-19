@@ -14,7 +14,8 @@ PHASES = {
         Step('props', S, 'http', '/api/props?refresh=true', 0, critical=True),
         Step('props_wnba', S, 'http', '/api/props/wnba?refresh=true', 0, skip_if='wnba_offseason'),
         Step('wnba_stats', S, 'python', 'fetch_wnba_stats.py', 0, skip_if='wnba_offseason'),
-        Step('sim_3pm', S, 'python', 'sim_3pm.py', 0),
+        # sim_3pm runs on the user's PC (scripts/run_local_defense.py): its
+        # stats.nba.com shot-chart calls time out from GitHub runners.
         Step('enrich', S, 'http', '/api/enrich?force=true', 0, critical=True, coverage='enrich_coverage_early'),
         Step('streak', S, 'http', '/api/feed/generate/streak', 0),
         Step('parlay', S, 'http', '/api/feed/generate/parlay', 0),

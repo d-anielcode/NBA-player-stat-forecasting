@@ -673,6 +673,9 @@ def main():
     print(f'\nUpserting {len(sim_results)} results to sim_3pm...')
     n_upserted = upsert_sim_results(sim_results)
     print(f'  Done. {n_upserted}/{len(sim_results)} rows upserted.')
+    if sim_results and n_upserted < len(sim_results):
+        # Non-zero so the PC task / job_runs show it (it was silently writing 0 rows).
+        sys.exit(3)
 
 
 if __name__ == '__main__':

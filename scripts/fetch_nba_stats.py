@@ -76,20 +76,9 @@ def supabase_upsert(table, rows, on_conflict=None):
 import argparse
 from datetime import date, timedelta
 
-# stats.nba.com blocks requests from cloud IPs without browser-like headers.
-# nba_api >=1.3 moved STATS_HEADERS to nba_api.stats.library.http; fall back to
-# the legacy location for older installs.
-try:
-    from nba_api.stats.library.http import STATS_HEADERS
-except ImportError:  # pragma: no cover - legacy nba_api
-    from nba_api.library.http import STATS_HEADERS
-STATS_HEADERS.update({
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-    'Referer': 'https://www.nba.com/',
-    'Origin': 'https://www.nba.com',
-    'x-nba-stats-origin': 'stats',
-    'x-nba-stats-token': 'true',
-})
+# Use nba_api's own STATS_HEADERS unchanged. Overriding them (old Chrome 122
+# User-Agent + x-nba-stats-* headers) made stats.nba.com hang on the team
+# dashboard endpoints from late Oct 2026, so defense silently stopped updating.
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--yesterday', action='store_true',
@@ -366,6 +355,8 @@ def _abbr_of(row):
 # Early in a season the current table covers a few teams over a game or two;
 # keep last season's ranks until every team has a real sample (defense_season.py).
 from defense_season import choose_defense_season
+
+DEFENSE_FAILED = False
 DEF_SEASON = PREV_SEASON
 df_current = None
 try:
@@ -443,6 +434,7 @@ try:
 
 except Exception as e:
     print(f"      ERROR fetching team stats: {e}")
+    DEFENSE_FAILED = True
 
 # ── Step 5: Fetch Defense vs Position (DVP) ────────────────────────────────────
 print("\n[5/5] Fetching Defense vs Position (DVP)...")
@@ -492,3 +484,6 @@ except Exception as e:
     print(f"      ERROR fetching DVP: {e}")
 
 print("\nDone! Run py scripts/daily_refresh.py or hit /api/enrich?force=true to rescore with fresh stats.")
+if DEFENSE_FAILED:
+    # Non-zero so run_local_defense.py / job_runs show the step as failed.
+    sys.exit(2)
