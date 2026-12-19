@@ -57,6 +57,34 @@ export function gradeProp(
   return { actual_value: actual, hit }
 }
 
+/**
+ * prop_history keeps the full confidence_reason text (~530 chars/row) only for
+ * recent dates; nothing reads old reasons, and they were ~half the database
+ * (free tier is 500 MB). Rows dated before this cutoff get the text cleared.
+ * Older reasons are archived offline in Documents/prizm-archive.
+ */
+export function reasonPruneCutoff(now: Date, keepDays = 14): string {
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+  d.setUTCDate(d.getUTCDate() - keepDays)
+  return d.toISOString().slice(0, 10)
+}
+
+/** Clears confidence_reason on history rows older than the cutoff. Non-fatal. */
+export async function pruneOldReasons(historyTable: string, now = new Date()): Promise<number | null> {
+  try {
+    const { count, error } = await getServiceClient()
+      .from(historyTable)
+      .update({ confidence_reason: null }, { count: 'exact' })
+      .lt('game_date', reasonPruneCutoff(now))
+      .not('confidence_reason', 'is', null)
+    if (error) { console.error(`[grade] reason prune failed: ${error.message}`); return null }
+    return count ?? 0
+  } catch (e) {
+    console.error('[grade] reason prune failed:', e)
+    return null
+  }
+}
+
 export async function gradeLeague(req: Request, cfg: GradeConfig) {
   const authError = requireCronAuth(req)
   if (authError) return authError
