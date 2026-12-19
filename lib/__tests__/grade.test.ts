@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { gradeProp, GRADE_CONFIGS } from '../grade'
+import { gradeProp, GRADE_CONFIGS, reasonPruneCutoff } from '../grade'
 
 const hist = (over: boolean, line: number, stat = 'points') =>
   ({ player_name: 'X', stat_type: stat, line, direction: over ? 'over' : 'under' })
@@ -34,5 +34,14 @@ describe('GRADE_CONFIGS', () => {
   it('WNBA targets wnba_* tables and does NOT require a label', () => {
     const c = GRADE_CONFIGS.wnba
     expect([c.historyTable, c.logsTable, c.gradesTable, c.requireLabel]).toEqual(['wnba_prop_history', 'wnba_player_game_logs', 'wnba_prop_grades', false])
+  })
+})
+
+describe('reasonPruneCutoff', () => {
+  it('is 14 days before the given date by default', () => {
+    expect(reasonPruneCutoff(new Date('2026-12-19T14:00:00Z'))).toBe('2026-12-05')
+  })
+  it('crosses month and year boundaries', () => {
+    expect(reasonPruneCutoff(new Date('2027-01-03T05:00:00Z'), 14)).toBe('2026-12-20')
   })
 })
