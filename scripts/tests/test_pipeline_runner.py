@@ -131,3 +131,25 @@ def test_overnight_enrich_ok_without_spreads_but_midday_needs_them():
     store = FakeStore(games_on=8, newest_defense=NOW.isoformat())
     assert run('midday', http=FakeHttp({'/api/enrich': (200, body)}), store=store) == 1
     assert store.status('enrich') == ['failed']
+
+
+def test_enrich_waits_and_retries_when_lock_is_held():
+    good = {'enriched': 300, 'teamSources': {'roster': 100, 'logs': 0, 'none': 0}, 'espnSpreadsMatched': 8}
+    replies = iter([(200, {'message': 'Enrichment already in progress', 'skipped': True}), (200, good)])
+    http = FakeHttp({'/api/enrich': lambda: next(replies)})
+    waits = []
+    store = FakeStore(games_on=8, newest_defense=NOW.isoformat())
+    rc = run_phase('midday', now=NOW, http=http, store=store, sleep=waits.append, python=lambda s: 0)
+    assert rc == 0
+    assert store.status('enrich') == ['ok']
+    assert http.calls.count('/api/enrich?force=true') == 2
+    assert 90 in waits
+
+
+def test_enrich_fails_if_lock_never_frees():
+    busy = (200, {'message': 'Enrichment already in progress', 'skipped': True})
+    http = FakeHttp({'/api/enrich': busy})
+    store = FakeStore(games_on=8, newest_defense=NOW.isoformat())
+    assert run('midday', http=http, store=store) == 1
+    assert http.calls.count('/api/enrich?force=true') == 4    # first try + 3 lock retries
+    assert store.status('enrich') == ['failed']

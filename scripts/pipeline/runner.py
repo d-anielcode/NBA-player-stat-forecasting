@@ -15,6 +15,11 @@ RETRIES = 2
 RETRY_WAIT_S = 30
 LOG_REFETCHES = 3
 LOG_REFETCH_WAIT_S = 600
+# /api/enrich answers {'skipped': True} when another enrich holds its lock (the
+# Vercel crons still run enrich too). Wait for that run to finish and retry
+# instead of failing the step and skipping the rest of the chain.
+LOCK_RETRIES = 3
+LOCK_WAIT_S = 90
 
 
 def _iso(dt):
@@ -86,6 +91,11 @@ def run_phase(phase, *, now, http, store, sleep=time.sleep, python=None, dry_run
             if status == 'ok':
                 if step.kind == 'http':
                     http_status, body, error = _call(http, step.target, sleep)
+                    lock_tries = 0
+                    while not error and isinstance(body, dict) and body.get('skipped') and lock_tries < LOCK_RETRIES:
+                        sleep(LOCK_WAIT_S)
+                        http_status, body, error = _call(http, step.target, sleep)
+                        lock_tries += 1
                     status = 'failed' if error else 'ok'
                 elif step.kind == 'python':
                     code = python(step.target)
