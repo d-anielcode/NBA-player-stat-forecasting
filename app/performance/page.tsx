@@ -144,7 +144,10 @@ interface CalibrationData {
   sampleSize:         number
   /** This season at the real odds, by direction × score bucket (nightly snapshot). */
   roi?: { since: string; rows: RoiRow[] } | null
+  clv?: { rows: ClvRow[] } | null
 }
+
+interface ClvRow { label: string; n: number; toward: number; against: number; sameLine: number; priceShiftPts: number | null; graded: number; hits: number; profit: number }
 
 interface RoiRow { direction: string; bucket: string; n: number; hits: number; profit: number }
 
@@ -688,116 +691,6 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
             })()}
           </div>
 
-          {/* ── OVER vs UNDER breakdown ── */}
-          {calibration!.sampleSize >= 20 && (() => {
-            const STAT_SHORT: Record<string, string> = { points: 'PTS', rebounds: 'REB', assists: 'AST', steals: 'STL', blocks: 'BLK', three_pointers: '3PM', pra: 'PRA' }
-            const { over, under } = calibration!.byDirection
-            const overRate  = over.total  > 0 ? over.hits  / over.total  : null
-            const underRate = under.total > 0 ? under.hits / under.total : null
-            const gap = overRate != null && underRate != null ? Math.round((underRate - overRate) * 100) : null
-
-            return (
-              <div className="flex flex-col gap-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-lg font-bold text-white">OVER vs UNDER</h2>
-                  <span className="text-[10px] text-white/40">{calibration!.sampleSize.toLocaleString()} graded props</span>
-                </div>
-
-                {/* Direction cards */}
-                <div className="grid grid-cols-2 gap-3">
-                  {([
-                    { dir: 'OVER',  d: over,  rate: overRate,  color: 'text-blue-400',   border: 'border-blue-400/20',   bg: 'bg-blue-400/[0.04]'   },
-                    { dir: 'UNDER', d: under, rate: underRate, color: 'text-orange-400', border: 'border-orange-400/20', bg: 'bg-orange-400/[0.04]' },
-                  ] as const).map(({ dir, d, rate, color, border, bg }) => (
-                    <div key={dir} className={`rounded-2xl border ${border} ${bg} p-4 flex flex-col gap-1`}>
-                      <span className={`text-[10px] font-black uppercase tracking-wider ${color}`}>{dir}</span>
-                      <span className={`text-3xl font-black mt-1 ${rate != null && rate >= 0.55 ? 'text-[var(--color-lock)]' : rate != null && rate >= 0.45 ? 'text-[var(--color-play)]' : 'text-[var(--color-fade)]'}`}>
-                        {rate != null ? `${Math.round(rate * 100)}%` : '—'}
-                      </span>
-                      <span className="text-xs text-white/45">{d.hits.toLocaleString()}/{d.total.toLocaleString()} hit</span>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Gap + model note */}
-                {gap != null && (
-                  <div className="rounded-xl border px-4 py-3 flex flex-col gap-1 border-white/[0.06] bg-white/[0.01]">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs text-white/40">{gap >= 0 ? 'UNDER outperforms OVER' : 'OVER outperforms UNDER'} by <span className="text-white/70 font-bold">{Math.abs(gap)}pp</span></span>
-                    </div>
-                  </div>
-                )}
-
-                {/* By label: OVER vs UNDER hit rate */}
-                <div className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 overflow-hidden">
-                  <div className="px-4 py-3 border-b border-white/[0.05] flex items-center justify-between">
-                    <span className="text-xs text-white/40 font-semibold">Hit Rate by Label</span>
-                    <div className="flex items-center gap-4 text-[10px] text-white/45">
-                      <span className="text-blue-400">■ OVER</span>
-                      <span className="text-orange-400">■ UNDER</span>
-                    </div>
-                  </div>
-                  <div className="divide-y divide-white/[0.04]">
-                    {(['LOCK', 'PLAY', 'LEAN', 'FADE'] as const).map((label) => {
-                      const d = calibration!.byLabelDir[label]
-                      if (!d) return null
-                      const oRate = d.over.total  > 0 ? d.over.hits  / d.over.total  : null
-                      const uRate = d.under.total > 0 ? d.under.hits / d.under.total : null
-                      if (d.over.total + d.under.total === 0) return null
-                      const c = TIER_COLORS[label]
-                      return (
-                        <div key={label} className="px-4 py-3 flex items-center gap-3">
-                          <span className={`text-[10px] font-black w-10 shrink-0 px-1.5 py-0.5 rounded border text-center ${c.badge}`}>{label}</span>
-                          <div className="flex-1 grid grid-cols-2 gap-3">
-                            {([['OVER', oRate, d.over] , ['UNDER', uRate, d.under]] as [string, number | null, {hits:number;total:number}][]).map(([dir, rate, split]) => (
-                              <div key={dir} className="flex items-center gap-2">
-                                <div className="flex-1 h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
-                                  <div className={`meter-fill origin-left h-full rounded-full ${dir === 'OVER' ? 'bg-blue-400' : 'bg-orange-400'}`}
-                                    style={{ width: rate != null ? `${Math.round(rate * 100)}%` : '0%' }} />
-                                </div>
-                                <span className="text-xs tabular-nums text-white/40 w-10 text-right">
-                                  {rate != null ? `${Math.round(rate * 100)}%` : '—'}
-                                </span>
-                                <span className="text-[10px] text-white/40 w-12 text-right">{split.hits}/{split.total}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-
-                {/* Stat type hit rates */}
-                <div className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 overflow-hidden">
-                  <div className="px-4 py-3 border-b border-white/[0.05]">
-                    <span className="text-xs text-white/40 font-semibold">Hit Rate by Stat Type</span>
-                  </div>
-                  <div className="divide-y divide-white/[0.04]">
-                    {Object.entries(calibration!.byStatType)
-                      .sort((a, b) => (b[1].total) - (a[1].total))
-                      .map(([stat, d]) => {
-                        if (d.total < 5) return null
-                        const rate = d.hits / d.total
-                        const pct  = Math.round(rate * 100)
-                        return (
-                          <div key={stat} className="px-4 py-2.5 flex items-center gap-3">
-                            <span className="text-xs text-white/50 w-10 shrink-0">{STAT_SHORT[stat] ?? stat}</span>
-                            <div className="flex-1 h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
-                              <div className={`meter-fill origin-left h-full rounded-full ${pct >= 60 ? 'bg-[var(--color-lock)]' : pct >= 50 ? 'bg-[var(--color-play)]' : 'bg-white/30'}`}
-                                style={{ width: `${pct}%` }} />
-                            </div>
-                            <span className="text-xs font-bold tabular-nums text-white/50 w-10 text-right">{pct}%</span>
-                            <span className="text-[10px] text-white/40 w-14 text-right">{d.hits}/{d.total}</span>
-                          </div>
-                        )
-                      })}
-                  </div>
-                </div>
-              </div>
-            )
-          })()}
-
           {/* ── Results at real odds (this season) ── */}
           {calibration!.roi && calibration!.roi.rows.length > 0 && (() => {
             const { since, rows } = calibration!.roi!
@@ -848,6 +741,149 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
             )
           })()}
 
+          {/* ── Closing line value of logged picks ── */}
+          {calibration!.clv && (() => {
+            const all = calibration!.clv!.rows.find((r) => r.label === 'ALL')
+            const n = all?.n ?? 0
+            const moves = all ? all.toward + all.against : 0
+            const towardPct = moves > 0 ? Math.round((all!.toward / moves) * 100) : null
+            const shift = all?.priceShiftPts ?? null
+            const enough = n >= 200
+            return (
+              <div className="flex flex-col gap-3">
+                <div className="flex items-baseline justify-between gap-3 flex-wrap">
+                  <h2 className="text-lg font-bold text-white">Do picks beat the closing price?</h2>
+                  <span className="text-xs text-white/45">{n > 0 ? `${n.toLocaleString()} LOCK + PLAY picks since Dec 20` : 'LOCK + PLAY picks'}</span>
+                </div>
+                {n === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-white/[0.1] bg-white/[0.02] px-5 py-6 text-sm text-white/60">
+                    Tracking started Dec 20. The first results show up after tonight&apos;s games close.
+                  </div>
+                ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <StatTile value={towardPct} suffix="%" label="Line moves toward the pick" hint={moves > 0 ? `${all!.toward} of ${moves} moves · 50% = no edge` : 'No line moves yet'} tone={towardPct == null ? 'neutral' : towardPct > 55 ? 'lock' : towardPct < 45 ? 'fade' : 'neutral'} />
+                  <StatTile value={shift} decimals={1} prefix={shift != null && shift > 0 ? '+' : ''} suffix=" pts" label="Price change, same line" hint="Positive = the price got worse after the pick" tone={shift == null ? 'neutral' : shift > 0.5 ? 'lock' : shift < -0.5 ? 'fade' : 'neutral'} />
+                  <StatTile value={all && all.graded > 0 ? (all.profit / all.graded) * 100 : null} decimals={1} suffix="%" label="Return at the pick price" hint={all ? `${all.graded.toLocaleString()} graded` : undefined} tone="neutral" />
+                </div>
+                )}
+                <p className="text-xs text-white/45 leading-relaxed max-w-3xl">
+                  Each pick is frozen with its line and price the first time it shows up, then compared with the last line
+                  before tip-off. Beating the closing price shows real skill much sooner than win/loss records do.
+                  {enough ? '' : ' Still collecting: wait for a few hundred picks before reading much into it.'}
+                </p>
+              </div>
+            )
+          })()}
+
+          {/* ── OVER vs UNDER breakdown ── */}
+          {calibration!.sampleSize >= 20 && (() => {
+            const STAT_SHORT: Record<string, string> = { points: 'PTS', rebounds: 'REB', assists: 'AST', steals: 'STL', blocks: 'BLK', three_pointers: '3PM', pra: 'PRA' }
+            const { over, under } = calibration!.byDirection
+            const overRate  = over.total  > 0 ? over.hits  / over.total  : null
+            const underRate = under.total > 0 ? under.hits / under.total : null
+            const gap = overRate != null && underRate != null ? Math.round((underRate - overRate) * 100) : null
+
+            return (
+              <div className="flex flex-col gap-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-lg font-bold text-white">Overs vs unders</h2>
+                  <span className="text-xs text-white/45">{calibration!.sampleSize.toLocaleString()} graded props · hit rate</span>
+                </div>
+
+                {/* Direction cards */}
+                <div className="grid grid-cols-2 gap-3">
+                  {([
+                    { dir: 'Overs',  d: over,  rate: overRate,  color: 'text-blue-400',   border: 'border-blue-400/20',   bg: 'bg-blue-400/[0.04]'   },
+                    { dir: 'Unders', d: under, rate: underRate, color: 'text-orange-400', border: 'border-orange-400/20', bg: 'bg-orange-400/[0.04]' },
+                  ] as const).map(({ dir, d, rate, color, border, bg }) => (
+                    <div key={dir} className={`rounded-2xl border ${border} ${bg} p-4 flex flex-col gap-1`}>
+                      <span className={`text-[11px] font-bold uppercase tracking-wider ${color}`}>{dir}</span>
+                      <span className={`text-3xl font-black mt-1 tabular-nums ${color}`}>
+                        {rate != null ? `${Math.round(rate * 100)}%` : '—'}
+                      </span>
+                      <span className="text-xs text-white/45">{d.hits.toLocaleString()}/{d.total.toLocaleString()} hit</span>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Gap + model note */}
+                {gap != null && (
+                  <p className="text-xs text-white/50 leading-relaxed">
+                    {gap === 0 ? 'Overs and unders hit equally often.' : <>{gap > 0 ? 'Unders' : 'Overs'} hit <span className="font-bold text-white/80">{Math.abs(gap)} points</span> more often.</>}{' '}
+                    Hit rate ignores the price; see Results at real odds above for what that means for money.
+                  </p>
+                )}
+
+                {/* By label: OVER vs UNDER hit rate */}
+                <div className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 overflow-hidden">
+                  <div className="px-4 py-3 border-b border-white/[0.05] flex items-center justify-between">
+                    <span className="text-xs text-white/60 font-semibold">Hit rate by tier</span>
+                    <div className="flex items-center gap-4 text-[11px] text-white/50">
+                      <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-blue-400" />Over</span>
+                      <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-orange-400" />Under</span>
+                    </div>
+                  </div>
+                  <div className="divide-y divide-white/[0.04]">
+                    {(['LOCK', 'PLAY', 'LEAN', 'FADE'] as const).map((label) => {
+                      const d = calibration!.byLabelDir[label]
+                      if (!d) return null
+                      const oRate = d.over.total  > 0 ? d.over.hits  / d.over.total  : null
+                      const uRate = d.under.total > 0 ? d.under.hits / d.under.total : null
+                      if (d.over.total + d.under.total === 0) return null
+                      const c = TIER_COLORS[label]
+                      return (
+                        <div key={label} className="px-4 py-3 flex items-center gap-3">
+                          <span className={`text-[10px] font-black w-10 shrink-0 px-1.5 py-0.5 rounded border text-center ${c.badge}`}>{label}</span>
+                          <div className="flex-1 grid grid-cols-2 gap-3">
+                            {([['OVER', oRate, d.over] , ['UNDER', uRate, d.under]] as [string, number | null, {hits:number;total:number}][]).map(([dir, rate, split]) => (
+                              <div key={dir} className="flex items-center gap-2">
+                                <div className="hidden sm:block flex-1 h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
+                                  <div className={`meter-fill origin-left h-full rounded-full ${dir === 'OVER' ? 'bg-blue-400' : 'bg-orange-400'}`}
+                                    style={{ width: rate != null ? `${Math.round(rate * 100)}%` : '0%' }} />
+                                </div>
+                                <span className={`text-sm font-bold tabular-nums w-10 sm:text-right ${dir === 'OVER' ? 'text-blue-400' : 'text-orange-400'}`}>
+                                  {rate != null ? `${Math.round(rate * 100)}%` : '—'}
+                                </span>
+                                <span className="text-[10px] text-white/40 tabular-nums sm:w-20 text-right">{split.hits.toLocaleString()}/{split.total.toLocaleString()}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* Stat type hit rates */}
+                <div className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 overflow-hidden">
+                  <div className="px-4 py-3 border-b border-white/[0.05]">
+                    <span className="text-xs text-white/60 font-semibold">Hit rate by stat</span>
+                  </div>
+                  <div className="divide-y divide-white/[0.04]">
+                    {Object.entries(calibration!.byStatType)
+                      .sort((a, b) => (b[1].total) - (a[1].total))
+                      .map(([stat, d]) => {
+                        if (d.total < 5) return null
+                        const rate = d.hits / d.total
+                        const pct  = Math.round(rate * 100)
+                        return (
+                          <div key={stat} className="px-4 py-2.5 flex items-center gap-3">
+                            <span className="text-xs text-white/50 w-10 shrink-0">{STAT_SHORT[stat] ?? stat}</span>
+                            <div className="flex-1 h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
+                              <div className={`meter-fill origin-left h-full rounded-full ${pct >= 60 ? 'bg-[var(--color-lock)]' : pct >= 50 ? 'bg-[var(--color-play)]' : 'bg-white/30'}`}
+                                style={{ width: `${pct}%` }} />
+                            </div>
+                            <span className="text-xs font-bold tabular-nums text-white/50 w-10 text-right">{pct}%</span>
+                            <span className="text-[10px] text-white/40 tabular-nums w-20 text-right">{d.hits.toLocaleString()}/{d.total.toLocaleString()}</span>
+                          </div>
+                        )
+                      })}
+                  </div>
+                </div>
+              </div>
+            )
+          })()}
+
           {/* ── Score calibration ── */}
           {calibration!.sampleSize >= 20 && (() => {
             const filledBuckets = calibration!.buckets.filter((b) => b.total >= 5)
@@ -856,11 +892,11 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
               <div className="flex flex-col gap-4">
                 <div className="flex items-center justify-between">
                   <div className="flex flex-col gap-0.5">
-                    <h2 className="text-lg font-bold text-white">Score Calibration</h2>
-                    <p className="text-[10px] text-white/40">Does score 70 actually mean 70% hit rate?</p>
-                    <p className="text-[10px] text-white/30">
+                    <h2 className="text-lg font-bold text-white">Score calibration</h2>
+                    <p className="text-xs text-white/50">Does a score of 70 really hit 70% of the time?</p>
+                    <p className="text-xs text-white/40">
                       {calibration!.calibAfter
-                        ? `Props graded after ${calibration!.calibAfter} only (${calibration!.calibSample ?? 0}), which the calibration wasn't fitted on.`
+                        ? `Only props graded after ${formatDate(calibration!.calibAfter)} (${(calibration!.calibSample ?? 0).toLocaleString()}), which the calibration wasn't fitted on.`
                         : 'Includes the props the calibration was fitted on, so it can look better than it is.'}
                     </p>
                   </div>
@@ -882,7 +918,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                       return (
                         <div key={b.label} className="px-4 py-2.5 grid grid-cols-4 items-center">
                           <span className="text-xs text-white/60 font-semibold">{b.label}</span>
-                          <span className="text-center text-xs text-white/30">{expected}%</span>
+                          <span className="text-center text-xs text-white/50 tabular-nums">{expected}%</span>
                           <div className="flex items-center justify-center gap-1.5">
                             <span className={`text-xs font-bold ${deltaColor}`}>{actual}%</span>
                             {delta !== 0 && (
@@ -891,13 +927,13 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                               </span>
                             )}
                           </div>
-                          <span className="text-right text-[10px] text-white/40">{b.total} props</span>
+                          <span className="text-right text-[11px] text-white/45 tabular-nums">{b.total.toLocaleString()}</span>
                         </div>
                       )
                     })}
                   </div>
                 </div>
-                <p className="text-[10px] text-white/40 leading-relaxed">
+                <p className="text-xs text-white/45 leading-relaxed">
                   The small number is actual minus expected. Green: within 5 points. Yellow: off by 6–12.
                   Red: off by more than 12, so scores in that range overstate or understate the real odds.
                   {calibration!.buckets.length > filledBuckets.length &&
@@ -908,29 +944,33 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
           })()}
 
           {/* ── Per-day breakdown (last 5 game days) ── */}
-          <div className="flex flex-col gap-4">
-            <h2 className="text-lg font-bold text-white">Daily Breakdown</h2>
+          <div className="flex flex-col gap-3">
+            <div className="flex items-baseline justify-between gap-3 flex-wrap">
+              <h2 className="text-lg font-bold text-white">Last {dailyBreakdown.size} game days</h2>
+              <span className="text-xs text-white/45">Hit rate of LOCK + PLAY picks each day</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
 
             {[...dailyBreakdown.entries()].map(([date, dayTotals]) => {
-              const dayAll = dayTotals.ALL
-              const overallPct = dayAll.total > 0
-                ? Math.round((dayAll.hits / dayAll.total) * 100)
-                : null
+              const picks = {
+                hits: (dayTotals.LOCK?.hits ?? 0) + (dayTotals.PLAY?.hits ?? 0),
+                total: (dayTotals.LOCK?.total ?? 0) + (dayTotals.PLAY?.total ?? 0),
+              }
+              const overallPct = picks.total > 0 ? Math.round((picks.hits / picks.total) * 100) : null
 
               return (
                 <div key={date} className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 overflow-hidden">
-                  <div className="h-px w-full bg-gradient-to-r from-transparent via-[#6C5CE7]/30 to-transparent" />
-                  <div className="p-5 flex flex-col gap-4">
+                  <div className="p-4 flex flex-col gap-3">
                     <div className="flex items-center justify-between">
-                      <p className="font-bold text-white/70">{formatDate(date)}</p>
+                      <p className="font-semibold text-white/80">{formatDate(date)}</p>
                       {overallPct !== null && (
                         <div className="flex items-center gap-2">
-                          <span className="text-[11px] text-white/30">Overall</span>
-                          <span className={`text-sm font-black ${overallPct >= 65 ? 'text-[var(--color-lock)]' : overallPct >= 55 ? 'text-[var(--color-play)]' : 'text-[var(--color-fade)]'}`}>
+                          <span className="text-[11px] text-white/45">Picks</span>
+                          <span className={`text-sm font-black tabular-nums ${overallPct >= 55 ? 'text-[var(--color-lock)]' : overallPct >= 45 ? 'text-white/80' : 'text-[var(--color-fade)]'}`}>
                             {overallPct}%
                           </span>
-                          <span className="text-xs text-white/45">
-                            {dayAll.hits}/{dayAll.total}
+                          <span className="text-xs text-white/45 tabular-nums">
+                            {picks.hits}/{picks.total}
                           </span>
                         </div>
                       )}
@@ -960,6 +1000,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                 </div>
               )
             })}
+            </div>
           </div>
         </>
       ))}
@@ -986,31 +1027,24 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
           <div className="flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <div className="flex flex-col gap-0.5">
-                <h2 className="text-lg font-bold text-white">Daily Streak</h2>
+                <h2 className="text-lg font-bold text-white">Daily pick streak</h2>
               </div>
               <span className="text-[10px] text-white/40">{totalDays} day{totalDays !== 1 ? 's' : ''} tracked</span>
             </div>
 
             {/* Stat cards */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {[
-                { label: 'Current Streak', value: currentStreak > 0 ? `${currentStreak}` : '0', color: currentStreak >= 3 ? 'text-[var(--color-lock)]' : currentStreak > 0 ? 'text-[var(--color-play)]' : 'text-white/50', glow: currentStreak >= 3 ? 'shadow-[0_0_12px_rgba(0,214,143,0.2)]' : '' },
-                { label: 'Longest Streak', value: `${longestStreak}`, color: 'text-[#6C5CE7]', glow: longestStreak >= 3 ? 'shadow-[0_0_12px_rgba(108,92,231,0.2)]' : '' },
-                { label: 'Hit Rate', value: hitRate !== null ? `${Math.round(hitRate * 100)}%` : '—', color: hitRate !== null && hitRate >= 0.6 ? 'text-[var(--color-lock)]' : hitRate !== null ? 'text-[var(--color-play)]' : 'text-white/50', glow: '' },
-                { label: 'Days Tracked', value: `${totalDays}`, color: 'text-white/70', glow: '' },
-              ].map(({ label, value, color, glow }) => (
-                <div key={label} className={`rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-4 flex flex-col gap-1 ${glow}`}>
-                  <span className="text-[10px] font-black uppercase tracking-wider text-white/30">{label}</span>
-                  <span className={`text-3xl font-black mt-1 ${color}`}>{value}</span>
-                </div>
-              ))}
+              <StatTile value={currentStreak} label="Current streak" tone={currentStreak >= 3 ? 'lock' : currentStreak > 0 ? 'play' : 'neutral'} />
+              <StatTile value={longestStreak} label="Longest streak" tone="primary" />
+              <StatTile value={hitRate !== null ? Math.round(hitRate * 100) : null} suffix="%" label="Hit rate" tone={hitRate !== null && hitRate >= 0.6 ? 'lock' : 'neutral'} />
+              <StatTile value={totalDays} label="Days tracked" tone="neutral" />
             </div>
 
             {/* 10-bubble tracker */}
             <div className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-5 flex flex-col gap-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs text-white/30 font-semibold">Streak Progress</span>
-                <span className="text-[10px] text-white/40">last 10 days · 1 pick each</span>
+                <span className="text-xs text-white/60 font-semibold">Last 10 days</span>
+                <span className="text-[11px] text-white/45">one pick a day</span>
               </div>
               <div className="flex items-center gap-2">
                 {bubbles.map((state, i) => (
@@ -1034,7 +1068,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                 ].map(({ color, label }) => (
                   <div key={label} className="flex items-center gap-1.5">
                     <div className={`w-2.5 h-2.5 rounded-full ${color}`} />
-                    <span className="text-[10px] text-white/30">{label}</span>
+                    <span className="text-[10px] text-white/50">{label}</span>
                   </div>
                 ))}
               </div>
@@ -1066,7 +1100,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
                             {leg.actual !== null && (
-                              <span className="text-xs font-mono text-white/30">actual: {leg.actual}</span>
+                              <span className="text-xs font-mono text-white/50">actual: {leg.actual}</span>
                             )}
                             <span className={`text-xs font-bold ${leg.hit === null ? 'text-orange-400' : leg.hit ? 'text-[var(--color-lock)]' : 'text-[var(--color-fade)]'}`}>
                               {leg.hit === null ? '—' : leg.hit ? '✓' : '✗'}
@@ -1114,7 +1148,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
                               {leg.actual !== null && (
-                                <span className="text-xs font-mono text-white/30">actual: {leg.actual}</span>
+                                <span className="text-xs font-mono text-white/50">actual: {leg.actual}</span>
                               )}
                               <span className={`text-xs font-bold ${leg.hit === null ? 'text-white/40' : leg.hit ? 'text-[var(--color-lock)]' : 'text-[var(--color-fade)]'}`}>
                                 {leg.hit === null ? (entry.isPending ? '—' : 'VOID') : leg.hit ? '✓' : '✗'}
@@ -1176,7 +1210,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                     { stat: 'Pending',         value: String(parlays.filter((p) => p.is_pending).length), sub: 'awaiting results', color: 'text-[var(--color-play)]' },
                   ].map(({ stat, value, sub, color }) => (
                     <div key={stat} className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-4 flex flex-col gap-1">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-white/30">{stat}</span>
+                      <span className="text-[10px] font-black uppercase tracking-wider text-white/50">{stat}</span>
                       <span className={`text-2xl font-black mt-1 ${color}`}>{value}</span>
                       <span className="text-xs text-white/45">{sub}</span>
                     </div>
@@ -1205,12 +1239,12 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                             }`} />
                             <span className="text-sm font-semibold text-white/80 truncate">{formatDate(parlay.game_date)}</span>
                             {parlay.pass === 2 && (
-                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full border text-amber-400 bg-amber-400/10 border-amber-400/25 shrink-0">UPDATED</span>
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full border text-amber-400 bg-amber-400/10 border-amber-400/25 shrink-0">UPDATED</span>
                             )}
                           </div>
                           <div className="flex items-center gap-3 shrink-0">
                             {!parlay.is_pending && settledLegs.length > 0 && (
-                              <span className="text-xs text-white/30">{hitCount}/{settledLegs.length} legs</span>
+                              <span className="text-xs text-white/50">{hitCount}/{settledLegs.length} legs</span>
                             )}
                             <span className={`text-xs font-black ${statusColor}`}>{statusText}</span>
                           </div>
@@ -1228,7 +1262,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                               </div>
                               <div className="flex items-center gap-2 shrink-0">
                                 {leg.actual !== null && (
-                                  <span className="text-xs font-mono text-white/30">actual: {leg.actual}</span>
+                                  <span className="text-xs font-mono text-white/50">actual: {leg.actual}</span>
                                 )}
                                 <span className={`text-xs font-bold ${leg.hit === null ? 'text-white/40' : leg.hit ? 'text-[var(--color-lock)]' : 'text-[var(--color-fade)]'}`}>
                                   {leg.hit === null ? (parlay.is_pending ? '—' : 'VOID') : leg.hit ? '✓' : '✗'}
