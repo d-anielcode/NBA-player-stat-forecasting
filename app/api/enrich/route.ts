@@ -878,6 +878,23 @@ async function runEnrichment(force = false) {
   }
   console.log(`[/api/enrich] Snapshotted ${snapshotted} props to prop_history for ${fallbackDate}`)
 
+  // Freeze each LOCK/PLAY pick the first time it appears (ignoreDuplicates keeps
+  // the first line and price), so it can be compared with the closing line later.
+  const nowMs = Date.now()
+  const pickRows = historyRows
+    .filter((r) => (r.confidence_label === 'LOCK' || r.confidence_label === 'PLAY')
+      && (!r.commence_time || new Date(r.commence_time as string).getTime() > nowMs))
+    .map((r) => ({
+      game_date: r.game_date, player_name: r.player_name, stat_type: r.stat_type, direction: r.direction,
+      line: r.line, odds: r.odds, confidence_label: r.confidence_label,
+      confidence_score: r.confidence_score, commence_time: r.commence_time,
+    }))
+  if (pickRows.length > 0) {
+    const { error: pickErr } = await supabase.from('pick_log')
+      .upsert(pickRows, { onConflict: 'game_date,player_name,stat_type,direction', ignoreDuplicates: true })
+    if (pickErr) logger.warn('[/api/enrich] pick_log insert failed', { error: pickErr.message })
+  }
+
   // Auto-generate curated parlay for the game date (idempotent — skips if one already exists)
   // Derive game date from enriched props so tomorrow's props generate correctly
   const parlayGameDate = (historyRows[0]?.game_date as string | undefined) ?? fallbackDate

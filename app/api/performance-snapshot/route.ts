@@ -164,6 +164,23 @@ async function computeRealOddsRoi(db: DB) {
   return { since, rows }
 }
 
+/** Closing line value of logged picks (SQL fn pick_clv). Null if unavailable. */
+async function computePickClv(db: DB) {
+  const since = seasonDateRange(CURRENT_SEASON).start
+  const { data, error } = await db.rpc('pick_clv', { since })
+  if (error || !data) {
+    if (error) console.warn('[performance-snapshot] clv skipped:', error.message)
+    return null
+  }
+  const num = (v: unknown) => (v == null ? null : Number(v))
+  const rows = (data as Record<string, unknown>[]).map((r) => ({
+    label: String(r.label), n: Number(r.n), toward: Number(r.toward), against: Number(r.against),
+    sameLine: Number(r.same_line), priceShiftPts: num(r.price_shift_pts),
+    graded: Number(r.graded), hits: Number(r.hits), profit: Number(r.profit),
+  }))
+  return { rows }
+}
+
 // ── Handler ───────────────────────────────────────────────────────────────────
 
 export async function GET(req: Request) {
@@ -173,14 +190,15 @@ export async function GET(req: Request) {
   try {
     const db = getServiceClient()
 
-    const [{ totals, days }, dailyBreakdown, calibrationBase, roi] = await Promise.all([
+    const [{ totals, days }, dailyBreakdown, calibrationBase, roi, clv] = await Promise.all([
       computeAllTimeTotals(db),
       computeDailyBreakdown(db),
       computeCalibration(db),
       computeRealOddsRoi(db),
+      computePickClv(db),
     ])
     // Stored inside the calibration jsonb so no schema change is needed.
-    const calibration = { ...calibrationBase, roi }
+    const calibration = { ...calibrationBase, roi, clv }
 
     const { error } = await db
       .from('performance_snapshot')
