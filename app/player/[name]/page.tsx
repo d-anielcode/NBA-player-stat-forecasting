@@ -4,6 +4,8 @@ import { PropReasonChips } from '@/components/PropReasonChips'
 import { StatChart } from '@/components/StatChart'
 import { PropSparkline } from '@/components/PropSparkline'
 import Link from 'next/link'
+import { PageHero } from '@/components/layout/PageHero'
+import { StatTile } from '@/components/layout/StatTile'
 import type { Prop, StatType } from '@/types'
 import { getEspnVariants } from '@/lib/player-aliases'
 import { TEAM_ABBR, normalizeTeamAbbr } from '@/lib/team-abbr'
@@ -170,7 +172,7 @@ function HitMissRow({
 
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-[10px] text-white/25 uppercase tracking-wider font-semibold">
+      <p className="text-[11px] text-white/45 font-semibold">
         Last {relevant.length} games vs {line} line
       </p>
       <div className="flex items-end gap-2 flex-wrap">
@@ -180,16 +182,16 @@ function HitMissRow({
           const opp = extractOpponent(g.matchup) ?? '—'
           return (
             <div key={i} className="flex flex-col items-center gap-1" title={`${formatDate(g.date)} vs ${opp}: ${val}`}>
-              <span className="text-[9px] text-white/20 font-medium">{opp}</span>
+              <span className="text-[9px] text-white/40 font-medium">{opp}</span>
               <div className={[
                 'w-9 h-9 rounded-full flex items-center justify-center text-[11px] font-bold border-2',
                 hit
-                  ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                  : 'bg-red-500/15 border-red-500/40 text-red-400',
+                  ? 'bg-[var(--color-lock)]/15 border-[var(--color-lock)]/50 text-[var(--color-lock)]'
+                  : 'bg-[var(--color-fade)]/10 border-[var(--color-fade)]/40 text-[var(--color-fade)]',
               ].join(' ')}>
                 {val}
               </div>
-              <span className={`text-[9px] font-bold ${hit ? 'text-emerald-500' : 'text-red-500/70'}`}>
+              <span className={`text-[9px] font-bold ${hit ? 'text-[var(--color-lock)]' : 'text-[var(--color-fade)]/80'}`}>
                 {hit ? '✓' : '✗'}
               </span>
             </div>
@@ -214,9 +216,9 @@ function StatGrid({
 }) {
   return (
     <div>
-      <div className="flex items-baseline gap-2 mb-3">
-        <p className="text-xs font-semibold text-white/35 uppercase tracking-wider">{label}</p>
-        {subLabel && <p className="text-xs text-white/20">{subLabel}</p>}
+      <div className="flex items-baseline gap-2 mb-3 empty:hidden">
+        {label && <h2 className="text-lg font-bold text-white">{label}</h2>}
+        {subLabel && <p className="text-xs text-white/45">{subLabel}</p>}
       </div>
       <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
         {stats.map(([lbl, value]) => (
@@ -225,11 +227,11 @@ function StatGrid({
             className={[
               'rounded-xl border p-3 text-center',
               highlight
-                ? 'bg-[#6C5CE7]/[0.06] border-[#6C5CE7]/[0.15]'
-                : 'bg-white/[0.04] border-white/[0.07]',
+                ? 'bg-primary/[0.08] border-primary/20'
+                : 'bg-[var(--bg-surface)]/70 border-white/[0.07]',
             ].join(' ')}
           >
-            <div className="text-xl font-bold text-white">
+            <div className="text-xl font-bold font-mono text-white">
               {value !== null && value !== undefined ? value : '—'}
             </div>
             <div className="text-xs text-white/35 mt-0.5">{lbl}</div>
@@ -257,10 +259,8 @@ function HomeAwaySplits({
   ]
   return (
     <div>
-      <p className="text-xs font-semibold text-white/35 uppercase tracking-wider mb-3">
-        Home / Away Splits
-      </p>
-      <div className="rounded-xl border border-white/[0.07] overflow-hidden">
+      <h2 className="text-lg font-bold text-white mb-3">Home / away splits</h2>
+      <div className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/60 overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="bg-white/[0.04] text-white/35 text-xs uppercase tracking-wider">
@@ -289,7 +289,7 @@ function HomeAwaySplits({
                       className={[
                         'px-2 py-2.5 text-right font-mono font-semibold',
                         Math.abs(diff) >= 1.5
-                          ? diff > 0 ? 'text-emerald-400' : 'text-red-400'
+                          ? diff > 0 ? 'text-[var(--color-lock)]' : 'text-[var(--color-fade)]'
                           : 'text-white/75',
                       ].join(' ')}
                     >
@@ -415,42 +415,31 @@ export default async function PlayerPage({ params }: { params: Promise<{ name: s
   const tableGames = gameLogs.slice(0, 20)
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-8">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 flex flex-col gap-8">
 
-      {/* Back link */}
-      <Link href="/props" className="text-sm text-white/40 hover:text-white/70 transition-colors w-fit">
-        ← Back to props
+      <Link href="/props" className="inline-flex items-center gap-1.5 text-sm text-white/50 hover:text-white transition-colors w-fit rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+        </svg>
+        Back to props
       </Link>
 
-      {/* ── Player header ── */}
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center gap-3 flex-wrap">
-          <h1 className="text-3xl font-bold text-white">{playerName}</h1>
-          {playerLineupInfo && <LineupBadge info={playerLineupInfo} />}
+      <PageHero
+        eyebrow={[team, opponent ? `vs ${opponent}${isHomeTonight !== null ? (isHomeTonight ? ' (home)' : ' (away)') : ''}` : null].filter(Boolean).join(' · ') || 'Player'}
+        title={
+          <span className="flex items-center gap-3 flex-wrap">
+            {playerName}
+            {playerLineupInfo && <span className="text-base"><LineupBadge info={playerLineupInfo} /></span>}
+          </span>
+        }
+        description={commence ? <span className="text-[#C9C3FF]">{formatGameTime(commence)}</span> : undefined}
+      >
+        <div className="grid grid-cols-3 gap-2 sm:gap-3 max-w-xl">
+          <StatTile value={playerProps.length} label="Props today" hint={<span className="hidden sm:inline">Scored lines</span>} tone="primary" />
+          <StatTile value={playerProps.filter((p) => p.confidence_label === 'LOCK' || p.confidence_label === 'PLAY').length} label="Picks today" hint={<span className="hidden sm:inline">LOCK or PLAY</span>} tone="lock" />
+          <StatTile value={seasonStats?.games_played != null ? Number(seasonStats.games_played) : null} label="Games played" hint={<span className="hidden sm:inline">{seasonLabel} season</span>} tone="neutral" />
         </div>
-        <div className="flex items-center gap-2 flex-wrap text-sm">
-          {team && <span className="text-white/50 font-medium">{team}</span>}
-          {opponent && (
-            <>
-              <span className="text-white/20">·</span>
-              <span className="text-white/50">
-                vs {opponent}
-                {isHomeTonight !== null && (
-                  <span className="ml-1 text-white/30 text-xs">
-                    ({isHomeTonight ? 'Home' : 'Away'})
-                  </span>
-                )}
-              </span>
-            </>
-          )}
-          {commence && (
-            <>
-              <span className="text-white/20">·</span>
-              <span className="text-primary">{formatGameTime(commence)}</span>
-            </>
-          )}
-        </div>
-      </div>
+      </PageHero>
 
       {/* ── Season averages ── */}
       {seasonStats ? (
@@ -468,11 +457,8 @@ export default async function PlayerPage({ params }: { params: Promise<{ name: s
           ]}
         />
       ) : (
-        <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4 text-center text-white/30 text-sm">
-          Season averages unavailable —{' '}
-          <code className="text-white/40 text-xs">
-            /api/seasonstats?player={encodeURIComponent(playerName)}
-          </code>
+        <div className="rounded-2xl border border-dashed border-[var(--border-default)] p-4 text-center text-white/45 text-sm">
+          Season averages aren&apos;t available for {playerName} yet.
         </div>
       )}
 
@@ -484,9 +470,9 @@ export default async function PlayerPage({ params }: { params: Promise<{ name: s
       {/* ── vs. Tonight's Opponent ── */}
       {vsOpponentAvgs && vsOpponentAvgs.n >= 2 && tonightOpponentAbbr && (
         <div>
-          <p className="text-xs font-semibold text-white/35 uppercase tracking-wider mb-3">
+          <p className="text-lg font-bold text-white mb-3">
             vs. {tonightOpponentAbbr} this season
-            <span className="normal-case font-normal ml-1 text-white/20">
+            <span className="text-xs font-normal ml-2 text-white/45">
               ({vsOpponentAvgs.n} game{vsOpponentAvgs.n !== 1 ? 's' : ''})
             </span>
           </p>
@@ -525,7 +511,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ name: s
 
       {/* ── Today's props ── */}
       <div className="flex flex-col gap-4">
-        <h2 className="text-lg font-semibold text-white">Today&apos;s Props</h2>
+        <h2 className="text-lg font-bold text-white">Today&apos;s props</h2>
 
         {playerProps.length > 0 ? playerProps.map((prop, i) => {
           const chartData = gameLogs.slice(0, 20).map((g) => ({
@@ -540,7 +526,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ name: s
           return (
             <div
               key={prop.id ?? i}
-              className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-5 flex flex-col gap-4"
+              className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-4 sm:p-5 flex flex-col gap-4"
             >
               {/* Prop title row */}
               <div className="flex items-center justify-between flex-wrap gap-2">
@@ -554,16 +540,16 @@ export default async function PlayerPage({ params }: { params: Promise<{ name: s
                       ? 'bg-blue-500/15 text-blue-400'
                       : 'bg-orange-500/15 text-orange-400',
                   ].join(' ')}>
-                    {prop.direction.toUpperCase()} {prop.line}
+                    {prop.direction === 'over' ? 'Over' : 'Under'} <span className="font-mono ml-1">{prop.line}</span>
                     <LineMovement opening={prop.opening_line} current={prop.line} />
                   </span>
                   <SharpMoneyBadge opening={prop.opening_line} current={prop.line} direction={prop.direction} />
                   {hitPct !== null && total >= 5 && (
                     <span className={[
                       'text-xs font-semibold px-2.5 py-0.5 rounded-full',
-                      hitPct >= 70 ? 'bg-green-500/15 text-green-400'
-                      : hitPct >= 50 ? 'bg-yellow-500/15 text-yellow-400'
-                      : 'bg-red-500/15 text-red-400',
+                      hitPct >= 70 ? 'bg-[var(--color-lock)]/15 text-[var(--color-lock)]'
+                      : hitPct >= 50 ? 'bg-[var(--color-play)]/15 text-[var(--color-play)]'
+                      : 'bg-[var(--color-fade)]/15 text-[var(--color-fade)]',
                     ].join(' ')}>
                       {hits}/{total} L{total}
                     </span>
@@ -601,7 +587,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ name: s
             </div>
           )
         }) : (
-          <div className="py-12 text-center rounded-2xl border border-white/[0.07] bg-white/[0.02]">
+          <div className="py-12 text-center rounded-2xl border border-dashed border-[var(--border-default)]">
             <p className="text-white/40 text-sm">No upcoming props found for {playerName}.</p>
             <p className="text-white/25 text-xs mt-1">
               Props are populated when today&apos;s games are seeded.
@@ -613,12 +599,12 @@ export default async function PlayerPage({ params }: { params: Promise<{ name: s
       {/* ── Pick History (past Prizm graded picks) ── */}
       {gradeRows && gradeRows.length > 0 && (
         <div className="flex flex-col gap-3">
-          <h2 className="text-lg font-semibold text-white">Pick History</h2>
-          <p className="text-xs text-white/30 -mt-1">Prizm&apos;s past confidence picks for {playerName} — graded after games</p>
-          <div className="overflow-x-auto rounded-xl border border-white/[0.08]">
+          <h2 className="text-lg font-bold text-white">Pick history</h2>
+          <p className="text-xs text-white/45 -mt-1">Prizm&apos;s past confidence picks for {playerName} — graded after games</p>
+          <div className="overflow-x-auto rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/60">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-white/[0.08] bg-white/[0.04] text-white/40 text-xs uppercase tracking-wider">
+                <tr className="border-b border-white/[0.07] bg-white/[0.02] text-[var(--text-tertiary)] text-[11px] uppercase tracking-wider">
                   <th className="px-4 py-3 text-left">Date</th>
                   <th className="px-4 py-3 text-left">Pick</th>
                   <th className="px-4 py-3 text-left">Label</th>
@@ -631,8 +617,8 @@ export default async function PlayerPage({ params }: { params: Promise<{ name: s
                   const labelColors: Record<string, string> = {
                     LOCK: 'text-[var(--color-lock)]',
                     PLAY: 'text-[var(--color-play)]',
-                    LEAN: 'text-[#3B82F6]',
-                    FADE: 'text-red-400',
+                    LEAN: 'text-[var(--color-lean)]',
+                    FADE: 'text-[var(--color-fade)]',
                   }
                   const hit = g.hit as boolean | null
                   return (
@@ -650,14 +636,14 @@ export default async function PlayerPage({ params }: { params: Promise<{ name: s
                           {g.confidence_label}
                         </span>
                         {g.confidence_score != null && (
-                          <span className="text-[10px] text-white/20 ml-1">({calibratedPct(g.confidence_score, g.stat_type) ?? g.confidence_score})</span>
+                          <span className="text-[10px] text-white/40 ml-1">({calibratedPct(g.confidence_score, g.stat_type) ?? g.confidence_score})</span>
                         )}
                       </td>
                       <td className="px-4 py-2.5 text-right font-mono text-white/60">
                         {g.actual_value != null ? g.actual_value : '—'}
                       </td>
                       <td className="px-4 py-2.5 text-center">
-                        <span className={`text-xs font-black ${hit === true ? 'text-emerald-400' : hit === false ? 'text-red-400' : 'text-white/25'}`}>
+                        <span className={`text-xs font-black ${hit === true ? 'text-[var(--color-lock)]' : hit === false ? 'text-[var(--color-fade)]' : 'text-white/25'}`}>
                           {hit === true ? '✓ HIT' : hit === false ? '✗ MISS' : 'VOID'}
                         </span>
                       </td>
@@ -673,11 +659,11 @@ export default async function PlayerPage({ params }: { params: Promise<{ name: s
       {/* ── Recent game log table ── */}
       {tableGames.length > 0 && (
         <div className="flex flex-col gap-3">
-          <h2 className="text-lg font-semibold text-white">Recent Game Log</h2>
-          <div className="overflow-x-auto rounded-xl border border-white/[0.08]">
+          <h2 className="text-lg font-bold text-white">Recent game log</h2>
+          <div className="overflow-x-auto rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/60">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-white/[0.08] bg-white/[0.04] text-white/40 text-xs uppercase tracking-wider">
+                <tr className="border-b border-white/[0.07] bg-white/[0.02] text-[var(--text-tertiary)] text-[11px] uppercase tracking-wider">
                   <th className="px-4 py-3 text-left">Date</th>
                   <th className="px-4 py-3 text-left">Matchup</th>
                   <th className="px-4 py-3 text-right">PTS</th>
@@ -710,7 +696,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ name: s
                     <td className="px-4 py-2.5 text-right font-mono text-white/35">{g.minutes}</td>
                     <td className={[
                       'px-4 py-2.5 text-right text-xs font-bold',
-                      g.win ? 'text-green-400' : 'text-red-400',
+                      g.win ? 'text-[var(--color-lock)]' : 'text-[var(--color-fade)]',
                     ].join(' ')}>
                       {g.win ? 'W' : 'L'}
                     </td>

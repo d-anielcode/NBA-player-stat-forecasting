@@ -1,9 +1,11 @@
 import { supabase } from '@/lib/supabase'
-import { TEAM_ABBR } from '@/lib/team-abbr'
 import { fetchEspnRosters, resolvePlayerTeam } from '@/lib/rosters'
 import GamePropsTable from '@/components/GamePropsTable'
 import { loadLineupMap } from '@/lib/lineups'
 import Link from 'next/link'
+import { PageHero } from '@/components/layout/PageHero'
+import { StatTile } from '@/components/layout/StatTile'
+import { TEAM_ABBR } from '@/lib/team-abbr'
 import type { AltLine, OpponentCtx, Prop, PropWithAlts, StatType } from '@/types'
 
 function getStatRank(row: Record<string, number | null>, stat: StatType): number | null {
@@ -253,43 +255,36 @@ export default async function GamePage({
   const fade = props.filter((p) => p.confidence_label === 'FADE').length
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-6">
-      {/* Back link */}
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 flex flex-col gap-6">
       <Link
         href="/"
-        className="text-sm text-white/40 hover:text-white/70 transition-colors w-fit"
+        className="inline-flex items-center gap-1.5 text-sm text-white/50 hover:text-white transition-colors w-fit focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded"
       >
-        ← Back to Games
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+        </svg>
+        Back to games
       </Link>
 
-      {/* Matchup header */}
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold text-white">{matchupLabel}</h1>
-        {commenceTime && (
-          <p className="text-white/40 text-sm">{formatGameTime(commenceTime)}</p>
+      <PageHero
+        eyebrow={commenceTime ? formatGameTime(commenceTime) : 'Game'}
+        title={homeTeam && awayTeam ? (
+          <span className="flex items-baseline gap-3 flex-wrap">
+            <span>{TEAM_ABBR[awayTeam] ?? awayTeam}</span>
+            <span className="text-white/30 text-2xl sm:text-3xl font-medium">@</span>
+            <span>{TEAM_ABBR[homeTeam] ?? homeTeam}</span>
+          </span>
+        ) : matchupLabel}
+        description={homeTeam && awayTeam ? `${awayTeam} at ${homeTeam} · ${props.length} props scored` : `${props.length} props scored`}
+      >
+        {props.length > 0 && (
+          <div className="grid grid-cols-3 gap-2 sm:gap-3 max-w-xl">
+            <StatTile value={lock} label="LOCK" tone="lock" />
+            <StatTile value={play} label="PLAY" tone="play" />
+            <StatTile value={fade} label="FADE" tone="fade" />
+          </div>
         )}
-        <p className="text-white/40 text-sm mt-1">
-          {props.length} props scored
-        </p>
-      </div>
-
-      {/* Confidence summary */}
-      {props.length > 0 && (
-        <div className="flex gap-3 flex-wrap">
-          <div className="px-4 py-2 rounded-lg bg-[var(--color-lock)]/10 border border-[var(--color-lock)]/20 text-sm">
-            <span className="text-[var(--color-lock)] font-semibold">{lock}</span>
-            <span className="text-white/40 ml-1.5">Lock</span>
-          </div>
-          <div className="px-4 py-2 rounded-lg bg-[var(--color-play)]/10 border border-[var(--color-play)]/20 text-sm">
-            <span className="text-[var(--color-play)] font-semibold">{play}</span>
-            <span className="text-white/40 ml-1.5">Play</span>
-          </div>
-          <div className="px-4 py-2 rounded-lg bg-red-500/10 border border-red-500/20 text-sm">
-            <span className="text-red-400 font-semibold">{fade}</span>
-            <span className="text-white/40 ml-1.5">Fade</span>
-          </div>
-        </div>
-      )}
+      </PageHero>
 
       {/* Injury banner */}
       {injuries.length > 0 && (
@@ -339,7 +334,7 @@ export default async function GamePage({
 
       {/* Props list */}
       {props.length === 0 ? (
-        <div className="py-20 text-center text-white/30">
+        <div className="py-20 text-center text-white/40 rounded-2xl border border-dashed border-[var(--border-default)]">
           No props found for this game.
         </div>
       ) : (

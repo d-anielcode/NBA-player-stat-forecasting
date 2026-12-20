@@ -11,6 +11,12 @@ import { lineupBadgeFor } from '@/lib/lineups'
 import type { AltLine, OpponentCtx, PropWithAlts, StatType } from '@/types'
 import type { PropResult } from '@/app/game/[id]/page'
 
+const TIER_ACCENT: Record<string, string> = {
+  LOCK: 'shadow-[inset_3px_0_0_var(--color-lock)]',
+  PLAY: 'shadow-[inset_3px_0_0_var(--color-play)]',
+  FADE: 'shadow-[inset_3px_0_0_rgba(255,71,87,0.35)]',
+}
+
 const STAT_LABELS: Record<StatType, string> = {
   points: 'PTS', rebounds: 'REB', assists: 'AST',
   steals: 'STL', blocks: 'BLK', three_pointers: '3PM', pra: 'PRA',
@@ -31,7 +37,7 @@ function SharpMoneyBadge({ opening, current, direction }: { opening: number | nu
   const confirming = direction === 'over' ? delta > 0 : delta < 0
   return (
     <span
-      className={`text-[9px] font-black px-1 py-0.5 rounded ${confirming ? 'bg-amber-500/20 text-amber-400' : 'bg-red-500/15 text-red-400'}`}
+      className={`text-[9px] font-black px-1 py-0.5 rounded ${confirming ? 'bg-amber-500/20 text-amber-400' : 'bg-red-500/15 text-[var(--color-fade)]'}`}
       title={confirming ? 'The line moved toward this side since it opened (often a sign of sharp money)' : 'The line moved away from this side since it opened (often a sign of sharp money on the other side)'}
     >
       {confirming ? 'LINE ↑ FOR' : 'LINE ↓ AGAINST'}
@@ -47,7 +53,7 @@ function LineMovement({ opening, current }: { opening: number | null | undefined
   const up = delta > 0
   return (
     <span
-      className={`text-[9px] font-bold ml-1 ${up ? 'text-orange-400' : 'text-emerald-400'}`}
+      className={`text-[9px] font-bold ml-1 ${up ? 'text-orange-400' : 'text-[var(--color-lock)]'}`}
       title={`Line moved from ${opening} → ${current}`}
     >
       {up ? '↑' : '↓'}{moved % 1 === 0 ? moved.toFixed(0) : moved.toFixed(1)}
@@ -59,15 +65,15 @@ function AltLineChip({ alt, mainLine, mainDir, statType }: { alt: AltLine; mainL
   const prob    = alt.odds != null ? impliedProb(alt.odds) : null
   const probPct = prob != null ? Math.round(prob * 100) : null
   const probColor = probPct == null ? 'text-white/30'
-    : probPct >= 65 ? 'text-emerald-400'
+    : probPct >= 65 ? 'text-[var(--color-lock)]'
     : probPct >= 50 ? 'text-[#FFB800]'
-    : 'text-red-400'
+    : 'text-[var(--color-fade)]'
   const safer   = alt.direction === mainDir && (mainDir === 'over' ? alt.line < mainLine : alt.line > mainLine)
   const riskier = alt.direction === mainDir && (mainDir === 'over' ? alt.line > mainLine : alt.line < mainLine)
   const confColor = alt.confidence_label === 'LOCK' ? 'text-[#00D68F]'
     : alt.confidence_label === 'PLAY' ? 'text-[#FFB800]'
     : alt.confidence_label === 'LEAN' ? 'text-[#3B82F6]'
-    : alt.confidence_label === 'FADE' ? 'text-red-400'
+    : alt.confidence_label === 'FADE' ? 'text-[var(--color-fade)]'
     : 'text-white/30'
 
   return (
@@ -76,8 +82,8 @@ function AltLineChip({ alt, mainLine, mainDir, statType }: { alt: AltLine; mainL
       <span className={`font-semibold text-[10px] ${alt.direction === 'over' ? 'text-blue-400' : 'text-orange-400'}`}>
         {alt.direction.toUpperCase()}
       </span>
-      {safer   && <span title="Alternate line that is easier to hit than the main line (lower payout)" className="text-[9px] text-emerald-400/60">safer</span>}
-      {riskier && <span title="Alternate line that is harder to hit than the main line (higher payout)" className="text-[9px] text-red-400/60">riskier</span>}
+      {safer   && <span title="Alternate line that is easier to hit than the main line (lower payout)" className="text-[9px] text-[var(--color-lock)]/60">safer</span>}
+      {riskier && <span title="Alternate line that is harder to hit than the main line (higher payout)" className="text-[9px] text-[var(--color-fade)]/60">riskier</span>}
       {alt.confidence_score != null && (
         <span className={`text-[10px] font-semibold ${confColor}`}>
           {calibratedPct(alt.confidence_score, statType) ?? Math.round(alt.confidence_score)}
@@ -85,7 +91,7 @@ function AltLineChip({ alt, mainLine, mainDir, statType }: { alt: AltLine; mainL
         </span>
       )}
       {alt.odds != null && (
-        <span className={`font-mono ${alt.odds > 0 ? 'text-emerald-400/80' : 'text-white/45'}`}>
+        <span className={`font-mono ${alt.odds > 0 ? 'text-[var(--color-lock)]/80' : 'text-white/45'}`}>
           {fmtOdds(alt.odds)}
         </span>
       )}
@@ -102,16 +108,16 @@ function OpponentChip({ ctx, direction }: { ctx: OpponentCtx; direction: 'over' 
   if (rank != null) {
     const favorable = direction === 'over' ? rank >= 22 : rank <= 9
     const unfavorable = direction === 'over' ? rank <= 9 : rank >= 22
-    if (favorable)   rankColor = 'text-emerald-400'
-    else if (unfavorable) rankColor = 'text-red-400'
+    if (favorable)   rankColor = 'text-[var(--color-lock)]'
+    else if (unfavorable) rankColor = 'text-[var(--color-fade)]'
     else rankColor = 'text-[#FFB800]'
   }
 
   const hitPct = overHitRate != null ? Math.round(overHitRate * 100) : null
   const hitColor = hitPct == null ? 'text-white/30'
     : direction === 'over'
-      ? hitPct >= 58 ? 'text-emerald-400' : hitPct <= 42 ? 'text-red-400' : 'text-[#FFB800]'
-      : hitPct <= 42 ? 'text-emerald-400' : hitPct >= 58 ? 'text-red-400' : 'text-[#FFB800]'
+      ? hitPct >= 58 ? 'text-[var(--color-lock)]' : hitPct <= 42 ? 'text-[var(--color-fade)]' : 'text-[#FFB800]'
+      : hitPct <= 42 ? 'text-[var(--color-lock)]' : hitPct >= 58 ? 'text-[var(--color-fade)]' : 'text-[#FFB800]'
 
   return (
     <div className="flex items-center gap-1.5 mt-1">
@@ -143,9 +149,9 @@ export default function GamePropsTable({
   return (
     <>
       {/* Mobile cards */}
-      <div className="sm:hidden rounded-xl border border-white/10 overflow-hidden divide-y divide-white/[0.06]">
+      <div className="sm:hidden flex flex-col gap-2">
         {props.map((prop, i) => (
-          <div key={prop.id ?? i} className="px-4 py-3 bg-white/[0.02]">
+          <div key={prop.id ?? i} className={`px-4 py-3 rounded-xl border border-white/[0.07] bg-[var(--bg-surface)] ${TIER_ACCENT[prop.confidence_label ?? ''] ?? ''}`}>
             <div className="flex items-center justify-between gap-2 mb-1">
               <div className="flex items-center gap-1.5 min-w-0">
                 <Link href={`/player/${encodeURIComponent(prop.player_name)}`}
@@ -158,7 +164,7 @@ export default function GamePropsTable({
                 {prop.id && propResults?.get(prop.id) != null && (() => {
                   const r = propResults!.get(prop.id!)!
                   return r.hit === null ? null : (
-                    <span className={`text-xs font-black ${r.hit ? 'text-emerald-400' : 'text-red-400'}`}>
+                    <span className={`text-xs font-black ${r.hit ? 'text-[var(--color-lock)]' : 'text-[var(--color-fade)]'}`}>
                       {r.hit ? '✓' : '✗'}{r.actual !== null ? ` ${r.actual}` : ''}
                     </span>
                   )
@@ -171,13 +177,13 @@ export default function GamePropsTable({
               </div>
             </div>
             <div className="flex items-center gap-3 text-xs text-white/50">
-              <span className="font-semibold text-white/70">{STAT_LABELS[prop.stat_type] ?? prop.stat_type}</span>
-              <span className="flex items-center font-mono text-white">
-                {prop.line}
-                <LineMovement opening={prop.opening_line} current={prop.line} />
-              </span>
-              <span className={prop.direction === 'over' ? 'text-blue-400 font-semibold' : 'text-orange-400 font-semibold'}>
-                {prop.direction.toUpperCase()}
+              <span>
+                <span className={prop.direction === 'over' ? 'text-blue-400 font-semibold' : 'text-orange-400 font-semibold'}>
+                  {prop.direction === 'over' ? 'Over' : 'Under'}
+                </span>{' '}
+                <span className="font-mono text-white">{prop.line}</span>
+                <LineMovement opening={prop.opening_line} current={prop.line} />{' '}
+                <span className="font-semibold text-white/70">{STAT_LABELS[prop.stat_type] ?? prop.stat_type}</span>
               </span>
               <SharpMoneyBadge opening={prop.opening_line} current={prop.line} direction={prop.direction} />
               {prop.id && oppCtx?.get(prop.id) && (
@@ -193,10 +199,10 @@ export default function GamePropsTable({
       </div>
 
       {/* Desktop table */}
-      <div className="hidden sm:block overflow-x-auto rounded-xl border border-white/10">
+      <div className="hidden sm:block overflow-x-auto rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/60">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-white/10 bg-white/5 text-white/50 text-xs uppercase tracking-wider">
+            <tr className="border-b border-white/[0.07] bg-white/[0.02] text-[var(--text-tertiary)] text-[11px] uppercase tracking-wider">
               <th className="px-4 py-3 text-left">Player</th>
               <th className="px-4 py-3 text-left">Stat</th>
               <th className="px-4 py-3 text-right">Line</th>
@@ -215,13 +221,14 @@ export default function GamePropsTable({
               return (
                 <React.Fragment key={rowKey}>
                   <tr
-                    className={`border-t border-white/5 transition-colors ${hasAlts ? 'cursor-pointer hover:bg-white/5' : 'hover:bg-white/5'}`}
+                    className={`border-t border-white/[0.05] transition-colors ${isOpen ? 'bg-white/[0.03]' : ''} ${hasAlts ? 'cursor-pointer hover:bg-white/[0.035]' : 'hover:bg-white/[0.035]'}`}
                     onClick={hasAlts ? () => setExpandedId(isOpen ? null : rowKey) : undefined}
+                    aria-expanded={hasAlts ? isOpen : undefined}
                   >
-                    <td className="px-4 py-3 font-medium text-white">
+                    <td className={`px-4 py-3 font-semibold text-white ${TIER_ACCENT[prop.confidence_label ?? ''] ?? ''}`}>
                       <div className="flex items-center gap-1.5">
                         <Link href={`/player/${encodeURIComponent(prop.player_name)}`}
-                          className="hover:text-blue-400 transition-colors"
+                          className="hover:text-primary transition-colors"
                           onClick={(e) => e.stopPropagation()}>
                           {prop.player_name}
                         </Link>
@@ -257,8 +264,8 @@ export default function GamePropsTable({
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className={prop.direction === 'over' ? 'text-blue-400' : 'text-orange-400'}>
-                          {prop.direction.toUpperCase()}
+                        <span className={`text-xs font-semibold ${prop.direction === 'over' ? 'text-blue-400' : 'text-orange-400'}`}>
+                          {prop.direction === 'over' ? 'Over' : 'Under'}
                         </span>
                         <SharpMoneyBadge opening={prop.opening_line} current={prop.line} direction={prop.direction} />
                       </div>
@@ -275,7 +282,7 @@ export default function GamePropsTable({
                       if (!r) return <td className="px-4 py-3 text-white/20 text-xs">—</td>
                       if (r.hit === null) return <td className="px-4 py-3 text-white/20 text-xs">DNP</td>
                       return (
-                        <td className={`px-4 py-3 text-sm font-black ${r.hit ? 'text-emerald-400' : 'text-red-400'}`}>
+                        <td className={`px-4 py-3 text-sm font-black ${r.hit ? 'text-[var(--color-lock)]' : 'text-[var(--color-fade)]'}`}>
                           {r.hit ? '✓' : '✗'} {r.actual !== null ? r.actual : ''}
                         </td>
                       )
