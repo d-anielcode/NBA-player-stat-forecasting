@@ -2,6 +2,8 @@ import { supabase } from '@/lib/supabase'
 import { ConfidenceBadge } from '@/components/ConfidenceBadge'
 import { tierTargets } from '@/lib/calibration'
 import Link from 'next/link'
+import { PageHero } from '@/components/layout/PageHero'
+import { StatTile } from '@/components/layout/StatTile'
 import type { Prop, StatType, Direction, ConfidenceLabel } from '@/types'
 
 // Revalidate every 30 min — streak/accuracy data only changes with daily prop+log refresh
@@ -242,9 +244,9 @@ async function getTierAccuracy(): Promise<TierAccuracy[]> {
 // ---- UI helpers ----
 
 function hitRateColor(rate: number): string {
-  if (rate >= 0.65) return 'text-emerald-400'
-  if (rate >= 0.52) return 'text-[#FFB800]'
-  return 'text-red-400'
+  if (rate >= 0.65) return 'text-[var(--color-lock)]'
+  if (rate >= 0.52) return 'text-[var(--color-play)]'
+  return 'text-[var(--color-fade)]'
 }
 
 function tierTargetRate(label: ConfidenceLabel): number | null {
@@ -257,8 +259,8 @@ function tierTargetRate(label: ConfidenceLabel): number | null {
 const TIER_COLORS: Record<ConfidenceLabel, string> = {
   LOCK: 'text-[var(--color-lock)]',
   PLAY: 'text-[var(--color-play)]',
-  LEAN: 'text-[#3B82F6]',
-  FADE: 'text-red-400',
+  LEAN: 'text-[var(--color-lean)]',
+  FADE: 'text-[var(--color-fade)]',
 }
 
 // ---- Page ----
@@ -285,39 +287,109 @@ export default async function TrendsPage() {
   const hotGrouped  = grouped(hotEntries)
   const coldGrouped = grouped(coldEntries)
 
+  const lockAcc = tierAccuracy.find((t) => t.label === 'LOCK')
+
+  const streakColumn = (hot: boolean, entries: StreakEntry[], groups: Map<number, StreakEntry[]>) => (
+    <section className="flex flex-col gap-4 min-w-0" aria-labelledby={hot ? 'hot-heading' : 'cold-heading'}>
+      <div className="flex items-start gap-3">
+        <div className={`mt-0.5 w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${hot ? 'bg-orange-500/15 text-orange-400' : 'bg-blue-500/15 text-blue-400'}`}>
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d={hot ? 'M13 7h8m0 0v8m0-8l-8 8-4-4-6 6' : 'M13 17h8m0 0v-8m0 8l-8-8-4 4-6-6'} />
+          </svg>
+        </div>
+        <div className="min-w-0">
+          <h2 id={hot ? 'hot-heading' : 'cold-heading'} className="text-lg font-bold text-white">
+            {hot ? 'Hot streaks' : 'Cold streaks'} <span className="text-sm font-normal text-white/35">{entries.length}</span>
+          </h2>
+          <p className="text-xs text-white/45 leading-relaxed">
+            {hot
+              ? 'Cleared tonight\'s line in each of their most recent games.'
+              : 'Missed tonight\'s line in each of their most recent games.'}
+          </p>
+        </div>
+      </div>
+
+      {entries.length === 0 ? (
+        <div className="py-10 text-center text-sm text-white/35 rounded-2xl border border-dashed border-[var(--border-default)]">
+          No {hot ? 'hot' : 'cold'} streaks of 5+ games tonight.
+        </div>
+      ) : STREAK_GROUPS.map((n) => {
+        const group = groups.get(n)
+        if (!group || group.length === 0) return null
+        return (
+          <div key={n} className="flex flex-col gap-2">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="font-bold text-white/80">{n === STREAK_GROUPS[0] ? `${n}+` : n} in a row</span>
+              <span className="h-px flex-1 bg-gradient-to-r from-white/10 to-transparent" />
+              <span className="text-white/35 tabular-nums">{group.length}</span>
+            </div>
+            {group.map(({ prop, streak, l10HitRate: l10 }, i) => (
+              <StreakCard key={`${hot ? 'hot' : 'cold'}-${prop.id ?? i}-${streak}`} prop={prop} streak={streak} l10={l10} hot={hot} />
+            ))}
+          </div>
+        )
+      })}
+    </section>
+  )
+
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-10">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 flex flex-col gap-8">
+      <PageHero
+        eyebrow="Streaks and accuracy"
+        title="Trends"
+        accent="blue"
+        description="Who keeps clearing (or missing) tonight's lines, and how each confidence tier has actually hit over the last 45 days. A streak on its own is not a pick; the badge is the model's tier for tonight."
+      >
+        <div className="grid grid-cols-3 gap-2 sm:gap-3 max-w-xl">
+          <StatTile value={hotEntries.length} label="Hot streaks" hint={<span className="hidden sm:inline">5+ straight hits</span>} tone="play" />
+          <StatTile value={coldEntries.length} label="Cold streaks" hint={<span className="hidden sm:inline">5+ straight misses</span>} tone="blue" />
+          <StatTile
+            value={lockAcc ? Math.round(lockAcc.hitRate * 100) : null}
+            suffix="%"
+            label="LOCK hit rate"
+            hint={<span className="hidden sm:inline">{lockAcc ? `${lockAcc.sampleCount} props, 45 days` : 'Not enough graded'}</span>}
+            tone="lock"
+          />
+        </div>
+      </PageHero>
 
       {/* ── Tier Accuracy ── */}
       {tierAccuracy.length > 0 && (
-        <section className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1">
-            <h2 className="text-lg font-bold text-white">Model Accuracy <span className="text-white/30 font-normal text-sm">(last 45 days)</span></h2>
-            <p className="text-white/40 text-xs">Actual hit rate vs target for each confidence tier</p>
+        <section className="flex flex-col gap-3" aria-labelledby="acc-heading">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 id="acc-heading" className="text-lg font-bold text-white">Model accuracy</h2>
+            <span className="text-xs text-white/40">Actual hit rate vs. target, last 45 days</span>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             {tierAccuracy.map(({ label, hitRate, sampleCount }) => {
               const target  = tierTargetRate(label)
               const delta   = target == null ? 0 : hitRate - target
               const onTrack = Math.abs(delta) <= 0.05
               const above   = delta > 0.05
               return (
-                <div key={label} className="flex flex-col gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
+                <div key={label} className="flex flex-col gap-2 rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 px-4 py-3.5">
                   <div className="flex items-center justify-between">
-                    <span className={`text-xs font-black tracking-wide ${TIER_COLORS[label]}`}>{label}</span>
-                    <span className="text-[10px] text-white/25">{sampleCount} props</span>
+                    <span className={`text-xs font-bold tracking-wide ${TIER_COLORS[label]}`}>{label}</span>
+                    <span className="text-[10px] text-white/35 tabular-nums">{sampleCount} props</span>
                   </div>
-                  <span className={`text-2xl font-black ${hitRateColor(label === 'FADE' ? 1 - hitRate : hitRate)}`}>
+                  <span className={`text-3xl font-bold font-mono ${label === 'FADE' ? 'text-white/70' : hitRateColor(hitRate)}`}>
                     {Math.round(hitRate * 100)}%
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="relative h-1.5 rounded-full bg-white/[0.07]" aria-hidden="true">
+                    <div className="meter-fill absolute inset-y-0 left-0 rounded-full origin-left bg-current opacity-80"
+                      style={{ width: `${Math.round(hitRate * 100)}%`, color: label === 'LOCK' ? 'var(--color-lock)' : label === 'PLAY' ? 'var(--color-play)' : 'rgba(255,255,255,0.35)' }} />
+                    {target != null && (
+                      <div className="absolute -top-1 -bottom-1 w-0.5 rounded bg-white/70" style={{ left: `${Math.round(target * 100)}%` }} title={`Target ${Math.round(target * 100)}%`} />
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[11px]">
                     {target == null ? (
-                      <span className="text-[10px] text-white/30">no target (not a pick)</span>
+                      <span className="text-white/35">No target (not a pick)</span>
                     ) : (
                       <>
-                        <span className="text-[10px] text-white/30">target {Math.round(target * 100)}%</span>
-                        <span className={`text-[10px] font-bold ${onTrack ? 'text-white/30' : above ? 'text-emerald-400' : 'text-red-400'}`}>
-                          {onTrack ? '✓' : above ? `+${Math.round(delta * 100)}pp` : `${Math.round(delta * 100)}pp`}
+                        <span className="text-white/40">Target {Math.round(target * 100)}%</span>
+                        <span className={`font-bold ${onTrack ? 'text-white/45' : above ? 'text-[var(--color-lock)]' : 'text-[var(--color-fade)]'}`}>
+                          {onTrack ? 'on track' : above ? `+${Math.round(delta * 100)} pts` : `${Math.round(delta * 100)} pts`}
                         </span>
                       </>
                     )}
@@ -329,116 +401,49 @@ export default async function TrendsPage() {
         </section>
       )}
 
-      {/* ── Hot Streaks ── */}
-      <section className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-2">
-            <svg className="w-5 h-5 text-orange-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
-            </svg>
-            <h1 className="text-2xl font-bold text-white">Hot Streaks</h1>
-          </div>
-          <p className="text-white/40 text-sm">Players who cleared tonight&apos;s line in each of their most recent games. The badge is the model&apos;s tier for tonight — a streak on its own is not a pick.</p>
-        </div>
-
-        {hotEntries.length === 0 ? (
-          <div className="py-12 text-center text-white/30">No hot streaks found.</div>
-        ) : STREAK_GROUPS.map((n) => {
-          const group = hotGrouped.get(n)
-          if (!group || group.length === 0) return null
-          return (
-            <div key={n} className="flex flex-col gap-3">
-              <div className="flex items-center gap-3">
-                <span className="text-xl font-bold text-white">{n === STREAK_GROUPS[0] ? `${n}+` : n} games in a row</span>
-                <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-white/60 text-xs font-semibold">{group.length}</span>
-              </div>
-              <div className="flex flex-col gap-2">
-                {group.map(({ prop, streak, l10HitRate: l10 }, i) => (
-                  <StreakCard key={`hot-${prop.id ?? i}-${streak}`} prop={prop} streak={streak} l10={l10} hot />
-                ))}
-              </div>
-            </div>
-          )
-        })}
-      </section>
-
-      {/* ── Cold Streaks ── */}
-      <section className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-2">
-            <svg className="w-5 h-5 text-blue-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M13 17h8m0 0v-8m0 8l-8-8-4 4-6-6" />
-            </svg>
-            <h2 className="text-2xl font-bold text-white">Cold Streaks</h2>
-          </div>
-          <p className="text-white/40 text-sm">Players consistently missing their line — potential fade targets</p>
-        </div>
-
-        {coldEntries.length === 0 ? (
-          <div className="py-12 text-center text-white/30">No cold streaks found.</div>
-        ) : STREAK_GROUPS.map((n) => {
-          const group = coldGrouped.get(n)
-          if (!group || group.length === 0) return null
-          return (
-            <div key={n} className="flex flex-col gap-3">
-              <div className="flex items-center gap-3">
-                <span className="text-xl font-bold text-white">{n === STREAK_GROUPS[0] ? `${n}+` : n} games in a row</span>
-                <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-white/60 text-xs font-semibold">{group.length}</span>
-              </div>
-              <div className="flex flex-col gap-2">
-                {group.map(({ prop, streak, l10HitRate: l10 }, i) => (
-                  <StreakCard key={`cold-${prop.id ?? i}-${streak}`} prop={prop} streak={streak} l10={l10} hot={false} />
-                ))}
-              </div>
-            </div>
-          )
-        })}
-      </section>
-
+      <div className="grid gap-8 lg:grid-cols-2 lg:gap-6 items-start">
+        {streakColumn(true, hotEntries, hotGrouped)}
+        {streakColumn(false, coldEntries, coldGrouped)}
+      </div>
     </div>
   )
 }
 
 function StreakCard({ prop, streak, l10, hot }: { prop: Prop; streak: number; l10: number | null; hot: boolean }) {
-  const badgeBg   = hot ? 'bg-orange-500/15 border-orange-500/30' : 'bg-blue-500/15 border-blue-500/30'
-  const badgeText = hot ? 'text-orange-400' : 'text-blue-400'
-
+  const dots = Math.min(streak, 10)
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 bg-white/[0.04] border border-white/10 rounded-xl px-5 py-4 hover:bg-white/[0.07] transition">
-      {/* Left: player + stat */}
-      <div className="flex flex-col gap-0.5 min-w-0">
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-[var(--bg-surface)] px-4 py-3 hover:border-white/15 transition-colors">
+      <div className="flex flex-col gap-1 min-w-0">
         <Link
           href={`/player/${encodeURIComponent(prop.player_name)}`}
-          className="font-semibold text-white hover:text-blue-400 transition-colors truncate"
+          className="font-semibold text-white hover:text-primary transition-colors truncate"
         >
           {prop.player_name}
         </Link>
-        <span className="text-xs text-white/40 uppercase tracking-wide">
-          {prop.direction.toUpperCase()} {prop.line} {STAT_LABELS[prop.stat_type]}
+        <span className="text-xs text-white/50">
+          <span className={prop.direction === 'over' ? 'text-blue-400 font-semibold' : 'text-orange-400 font-semibold'}>
+            {prop.direction === 'over' ? 'Over' : 'Under'}
+          </span>{' '}
+          <span className="font-mono text-white/85">{prop.line}</span> {STAT_LABELS[prop.stat_type]}
+          {prop.commence_time && <span className="text-white/30"> · {formatGameTime(prop.commence_time)}</span>}
         </span>
-      </div>
-
-      {/* Center: streak + L10 */}
-      <div className="flex items-center gap-2">
-        <div className={`flex items-center gap-1.5 px-3 py-1 rounded-full border ${badgeBg}`}>
-          <span className={`text-xs font-bold ${badgeText}`}>{streak} in a row</span>
+        <div className="flex items-center gap-1.5" aria-label={`${streak} in a row${l10 != null ? `, last 10 ${Math.round(l10 * 100)}%` : ''}`}>
+          <div className="flex gap-0.5" aria-hidden="true">
+            {Array.from({ length: 10 }, (_, i) => (
+              <span key={i} className={`w-1.5 h-1.5 rounded-full ${i < dots ? (hot ? 'bg-orange-400' : 'bg-blue-400') : 'bg-white/10'}`} />
+            ))}
+          </div>
+          <span className={`text-[11px] font-bold ${hot ? 'text-orange-400' : 'text-blue-400'}`}>{streak} straight</span>
+          {l10 != null && (
+            <span className={`text-[11px] font-semibold ${hitRateColor(hot ? l10 : 1 - l10)}`}>· L10 {Math.round(l10 * 100)}%</span>
+          )}
         </div>
-        {l10 != null && (
-          <span className={`text-xs font-semibold ${hitRateColor(hot ? l10 : 1 - l10)}`}>
-            Last 10: {Math.round(l10 * 100)}%
-          </span>
-        )}
       </div>
-
-      {/* Right: confidence + time */}
-      <div className="flex items-center gap-3 ml-auto">
-        {prop.confidence_label && prop.confidence_score != null && (
+      {prop.confidence_label && prop.confidence_score != null && (
+        <div className="shrink-0">
           <ConfidenceBadge label={prop.confidence_label} score={prop.confidence_score} statType={prop.stat_type} />
-        )}
-        {prop.commence_time && (
-          <span className="text-white/30 text-xs">{formatGameTime(prop.commence_time)}</span>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   )
 }
