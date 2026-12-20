@@ -15,6 +15,8 @@ import { NextResponse } from 'next/server'
 import { createClient, SupabaseClient } from '@supabase/supabase-js'
 import { requireCronAuth } from '@/lib/api-auth'
 import { outOfSampleBuckets } from '@/lib/calibration'
+import { CURRENT_SEASON } from '@/lib/constants'
+import { seasonDateRange } from '@/lib/season'
 
 export const maxDuration = 120
 
@@ -147,6 +149,21 @@ async function computeCalibration(db: DB) {
   return { buckets, calibAfter, calibSample, byDirection, byLabelDir, byStatType, recommendedOverAdj, currentOverAdj: -3, sampleSize: rows.length }
 }
 
+/** This season's results at the real odds, by direction × score bucket (SQL fn
+ *  prop_roi_by_bucket). Null when the function isn't installed or errors, so
+ *  the page just hides the section. */
+async function computeRealOddsRoi(db: DB) {
+  const since = seasonDateRange(CURRENT_SEASON).start
+  const { data, error } = await db.rpc('prop_roi_by_bucket', { since })
+  if (error || !data) {
+    if (error) console.warn('[performance-snapshot] roi skipped:', error.message)
+    return null
+  }
+  const rows = (data as { direction: string; bucket: string; n: number; hits: number; profit: number }[])
+    .map((r) => ({ direction: r.direction, bucket: r.bucket, n: Number(r.n), hits: Number(r.hits), profit: Number(r.profit) }))
+  return { since, rows }
+}
+
 // ── Handler ───────────────────────────────────────────────────────────────────
 
 export async function GET(req: Request) {
@@ -156,11 +173,14 @@ export async function GET(req: Request) {
   try {
     const db = getServiceClient()
 
-    const [{ totals, days }, dailyBreakdown, calibration] = await Promise.all([
+    const [{ totals, days }, dailyBreakdown, calibrationBase, roi] = await Promise.all([
       computeAllTimeTotals(db),
       computeDailyBreakdown(db),
       computeCalibration(db),
+      computeRealOddsRoi(db),
     ])
+    // Stored inside the calibration jsonb so no schema change is needed.
+    const calibration = { ...calibrationBase, roi }
 
     const { error } = await db
       .from('performance_snapshot')

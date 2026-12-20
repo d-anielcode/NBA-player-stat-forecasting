@@ -62,6 +62,19 @@ function fmtOdds(odds: number | null | undefined): string {
 
 type EdgePick = Prop & { ev: number; evPct: number; cal: number; market: number }
 
+/** This season's return at real odds per side, from the nightly performance snapshot. */
+async function getSideRoi(): Promise<{ over: number; under: number } | null> {
+  const { data } = await supabase.from('performance_snapshot').select('calibration').eq('id', 1).single()
+  const rows = (data?.calibration as { roi?: { rows: { direction: string; n: number; profit: number }[] } | null } | null)?.roi?.rows
+  if (!rows?.length) return null
+  const side = (d: string) => {
+    const r = rows.filter((x) => x.direction === d)
+    const n = r.reduce((a, x) => a + x.n, 0)
+    return n ? (r.reduce((a, x) => a + x.profit, 0) / n) * 100 : 0
+  }
+  return { over: side('over'), under: side('under') }
+}
+
 async function getEdgePicks(): Promise<{ picks: EdgePick[]; hiddenImplausible: number }> {
   const now = new Date().toISOString()
   const rows: Prop[] = []
@@ -116,11 +129,12 @@ export default async function EdgePage({ searchParams }: { searchParams: Promise
   // Default: LOCK/PLAY only, so a "+EV" row never carries a FADE ("not a pick") badge.
   const showAll = (await searchParams).tiers === 'all'
   const todayET = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
-  const [{ picks, hiddenImplausible }, biasMap, lineupMap, roster] = await Promise.all([
+  const [{ picks, hiddenImplausible }, biasMap, lineupMap, roster, sideRoi] = await Promise.all([
     getEdgePicks(),
     loadPlayerBiasMap(),
     loadLineupMap(supabase, todayET),
     fetchEspnRosters(),
+    getSideRoi(),
   ])
   // props.team is always 'TBD' from the odds feed; resolve from current rosters.
   const teamOf = (p: Prop) => resolvePlayerTeam(p.player_name, null,
@@ -170,7 +184,14 @@ export default async function EdgePage({ searchParams }: { searchParams: Promise
           <svg className="w-4 h-4 shrink-0 mt-0.5 text-[var(--color-play)]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
           </svg>
-          <span>These are model estimates, not proven edges. On 2025-26 held-out games at real odds, LOCK and PLAY picks returned about −5%.</span>
+          <span>
+            These are model estimates, not proven edges. On 2025-26 held-out games at real odds, LOCK and PLAY picks returned about −5%.
+            {sideRoi && (
+              <> This season every graded prop returned <span className="font-semibold text-blue-400">{sideRoi.over.toFixed(1)}%</span> on overs
+                and <span className="font-semibold text-orange-400">{sideRoi.under.toFixed(1)}%</span> on unders at the listed prices.{' '}
+                <Link href="/performance" className="underline underline-offset-2 hover:text-white">Breakdown</Link></>
+            )}
+          </span>
         </div>
       </PageHero>
 

@@ -142,6 +142,25 @@ interface CalibrationData {
   recommendedOverAdj: number
   currentOverAdj:     number
   sampleSize:         number
+  /** This season at the real odds, by direction × score bucket (nightly snapshot). */
+  roi?: { since: string; rows: RoiRow[] } | null
+}
+
+interface RoiRow { direction: string; bucket: string; n: number; hits: number; profit: number }
+
+const ROI_BUCKETS = ['under 55', '55-64', '65+'] as const
+
+/** Return per $1 staked at the real odds, as a signed percent. */
+function RoiCell({ row }: { row: RoiRow | undefined }) {
+  if (!row || row.n < 30) return <td className="px-3 py-3 text-right text-xs text-white/35">{row ? `${row.n} props` : '—'}</td>
+  const roi = (row.profit / row.n) * 100
+  const tone = roi > 3 ? 'text-[var(--color-lock)]' : roi >= -3 ? 'text-white/80' : 'text-[var(--color-fade)]'
+  return (
+    <td className="px-3 py-3 text-right">
+      <div className={`font-mono font-bold ${tone}`}>{roi > 0 ? '+' : ''}{roi.toFixed(1)}%</div>
+      <div className="text-[10px] text-white/45 tabular-nums">{Math.round((row.hits / row.n) * 100)}% hit · {row.n.toLocaleString()}</div>
+    </td>
+  )
 }
 
 const CALIB_BUCKETS = [
@@ -775,6 +794,56 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                       })}
                   </div>
                 </div>
+              </div>
+            )
+          })()}
+
+          {/* ── Results at real odds (this season) ── */}
+          {calibration!.roi && calibration!.roi.rows.length > 0 && (() => {
+            const { since, rows } = calibration!.roi!
+            const get = (dir: string, b: string) => rows.find((r) => r.direction === dir && r.bucket === b)
+            const sum = (dir: string) => rows.filter((r) => r.direction === dir).reduce((a, r) => ({ n: a.n + r.n, profit: a.profit + r.profit }), { n: 0, profit: 0 })
+            const over = sum('over'), under = sum('under')
+            const pct = (t: { n: number; profit: number }) => (t.n ? (t.profit / t.n) * 100 : 0)
+            return (
+              <div className="flex flex-col gap-3">
+                <div className="flex items-baseline justify-between gap-3 flex-wrap">
+                  <h2 className="text-lg font-bold text-white">Results at real odds</h2>
+                  <span className="text-xs text-white/45">Since {formatDate(since)} · return per $1 bet at the listed price</span>
+                </div>
+                <div className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-white/[0.07] bg-white/[0.02] text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
+                        <th className="px-4 py-3 text-left font-semibold">Side</th>
+                        {ROI_BUCKETS.map((b) => (
+                          <th key={b} className="px-3 py-3 text-right font-semibold">Score {b}</th>
+                        ))}
+                        <th className="px-4 py-3 text-right font-semibold">All</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.05]">
+                      {(['over', 'under'] as const).map((dir) => {
+                        const t = dir === 'over' ? over : under
+                        const r = pct(t)
+                        return (
+                          <tr key={dir}>
+                            <td className={`px-4 py-3 font-semibold ${dir === 'over' ? 'text-blue-400' : 'text-orange-400'}`}>{dir === 'over' ? 'Overs' : 'Unders'}</td>
+                            {ROI_BUCKETS.map((b) => <RoiCell key={b} row={get(dir, b)} />)}
+                            <td className={`px-4 py-3 text-right font-mono font-bold ${r > 3 ? 'text-[var(--color-lock)]' : r >= -3 ? 'text-white/80' : 'text-[var(--color-fade)]'}`}>
+                              {r > 0 ? '+' : ''}{r.toFixed(1)}%
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="text-xs text-white/45 leading-relaxed max-w-3xl">
+                  Hit rate alone hides the price: books charge more on popular sides, so a prop can hit more than half the
+                  time and still lose money. Overs are priced worse than unders. Anything within about ±3% is break-even at these sample sizes;
+                  cells under 30 props are not shown. Past results, not a promise.
+                </p>
               </div>
             )
           })()}
