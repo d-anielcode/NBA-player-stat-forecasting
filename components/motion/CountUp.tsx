@@ -7,8 +7,21 @@ import { useGSAP } from '@gsap/react'
 gsap.registerPlugin(useGSAP)
 
 /** Counts from 0 to `value` with GSAP. Renders the final value on the server and for reduced motion. */
-export function CountUp({ value, className, suffix = '' }: { value: number; className?: string; suffix?: string }) {
+export function CountUp({
+  value,
+  className,
+  prefix = '',
+  suffix = '',
+  decimals = 0,
+}: {
+  value: number
+  className?: string
+  prefix?: string
+  suffix?: string
+  decimals?: number
+}) {
   const ref = useRef<HTMLSpanElement>(null)
+  const fmt = (n: number) => `${prefix}${n.toFixed(decimals)}${suffix}`
 
   useGSAP(
     () => {
@@ -20,7 +33,7 @@ export function CountUp({ value, className, suffix = '' }: { value: number; clas
         duration: 1.1,
         ease: 'power2.out',
         onUpdate: () => {
-          el.textContent = `${Math.round(obj.n)}${suffix}`
+          el.textContent = fmt(obj.n)
         },
       })
     },
@@ -29,8 +42,7 @@ export function CountUp({ value, className, suffix = '' }: { value: number; clas
 
   return (
     <span ref={ref} className={`tabular-nums ${className ?? ''}`}>
-      {value}
-      {suffix}
+      {fmt(value)}
     </span>
   )
 }

@@ -1,6 +1,8 @@
 import { supabase } from '@/lib/supabase'
 import { PropsTable } from '@/components/PropsTable'
 import { loadLineupMap } from '@/lib/lineups'
+import { PageHero } from '@/components/layout/PageHero'
+import { StatTile } from '@/components/layout/StatTile'
 import type { AltLine, Prop, PropWithAlts } from '@/types'
 
 export const dynamic = 'force-dynamic'
@@ -89,29 +91,21 @@ export default async function PropsPage({
   const play = props.filter((p) => p.confidence_label === 'PLAY').length
   const fade = props.filter((p) => p.confidence_label === 'FADE').length
 
+  const gameCount = new Set(props.map((p) => p.game_id).filter(Boolean)).size
+
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">All Props</h1>
-        <p className="text-[var(--text-secondary)] text-sm mt-1">
-          {props.length} props scored
-        </p>
-      </div>
-
-      <div className="grid grid-cols-3 sm:flex gap-3">
-        <div className="px-3 sm:px-4 py-2 rounded-lg bg-[#00D68F]/10 border border-[#00D68F]/20 text-sm text-center sm:text-left">
-          <span className="text-[#00D68F] font-semibold">{lock}</span>
-          <span className="text-[var(--text-secondary)] ml-1 sm:ml-1.5 text-xs sm:text-sm">Lock</span>
+      <PageHero
+        eyebrow="Every line, scored"
+        title="All Props"
+        description={<>{props.length} props across {gameCount} {gameCount === 1 ? 'game' : 'games'}. Tap a row with alternate lines to compare them; tap a name for the player page.</>}
+      >
+        <div className="grid grid-cols-3 gap-2 sm:gap-3 max-w-xl">
+          <StatTile value={lock} label="LOCK" hint={<span className="hidden sm:inline">Strongest picks</span>} tone="lock" />
+          <StatTile value={play} label="PLAY" hint={<span className="hidden sm:inline">Picks</span>} tone="play" />
+          <StatTile value={fade} label="FADE" hint={<span className="hidden sm:inline">Scored, not picked</span>} tone="fade" />
         </div>
-        <div className="px-3 sm:px-4 py-2 rounded-lg bg-[#FFB800]/10 border border-[#FFB800]/20 text-sm text-center sm:text-left">
-          <span className="text-[#FFB800] font-semibold">{play}</span>
-          <span className="text-[var(--text-secondary)] ml-1 sm:ml-1.5 text-xs sm:text-sm">Play</span>
-        </div>
-        <div className="px-3 sm:px-4 py-2 rounded-lg bg-[#FF4757]/10 border border-[#FF4757]/20 text-sm text-center sm:text-left">
-          <span className="text-[#FF4757] font-semibold">{fade}</span>
-          <span className="text-[var(--text-secondary)] ml-1 sm:ml-1.5 text-xs sm:text-sm">Fade</span>
-        </div>
-      </div>
+      </PageHero>
 
       <PropsTable props={props} initialSearch={search ?? ''} lineupMap={lineupMap} />
     </div>

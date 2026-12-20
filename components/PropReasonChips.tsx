@@ -4,6 +4,8 @@ import { useState } from 'react'
 
 interface Props {
   reason?: string | null
+  /** Show at most this many chips, with a "+N" button for the rest. */
+  max?: number
 }
 
 interface Chip {
@@ -258,14 +260,17 @@ function parseReason(reason: string): Chip[] {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function PropReasonChips({ reason }: Props) {
+export function PropReasonChips({ reason, max }: Props) {
   const [activeIdx, setActiveIdx] = useState<number | null>(null)
+  const [showAll, setShowAll] = useState(false)
 
   if (!reason) return null
   const chips = parseReason(reason)
   if (chips.length === 0) return null
 
   const active = activeIdx !== null ? chips[activeIdx] : null
+  const hidden = max != null && !showAll ? Math.max(0, chips.length - max) : 0
+  const visible = hidden > 0 ? chips.slice(0, max) : chips
 
   function toggle(i: number) {
     setActiveIdx((prev) => (prev === i ? null : i))
@@ -275,7 +280,7 @@ export function PropReasonChips({ reason }: Props) {
     <div className="flex flex-col gap-1.5 mt-1.5">
       {/* Chip row */}
       <div className="flex items-center flex-wrap gap-1">
-        {chips.map((chip, i) => (
+        {visible.map((chip, i) => (
           <button
             key={i}
             onClick={(e) => { e.stopPropagation(); toggle(i) }}
@@ -289,6 +294,16 @@ export function PropReasonChips({ reason }: Props) {
             {chip.label}
           </button>
         ))}
+        {hidden > 0 && (
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); setShowAll(true) }}
+            className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold leading-tight text-[var(--text-secondary)] bg-white/[0.05] ring-1 ring-white/10 hover:text-foreground hover:ring-white/25"
+            aria-label={`Show ${hidden} more reasons`}
+          >
+            +{hidden}
+          </button>
+        )}
       </div>
 
       {/* Explanation panel */}

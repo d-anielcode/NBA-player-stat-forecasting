@@ -23,11 +23,19 @@ const STAT_LABELS: Record<StatType, string> = {
 
 const STAT_ORDER: StatType[] = ['points', 'rebounds', 'assists', 'three_pointers', 'steals', 'blocks', 'pra']
 
+const PILL_OFF = 'bg-white/[0.03] text-[var(--text-secondary)] border-white/[0.08] hover:border-white/20 hover:text-foreground'
 const LABEL_COLORS: Record<ConfidenceLabel, { active: string; inactive: string }> = {
-  LOCK: { active: 'bg-[#00D68F]/20 text-[#00D68F] border-[#00D68F]/30', inactive: 'bg-[var(--bg-surface-2)] text-[var(--text-secondary)] border-[var(--border-default)]' },
-  PLAY: { active: 'bg-[#FFB800]/20 text-[#FFB800] border-[#FFB800]/30', inactive: 'bg-[var(--bg-surface-2)] text-[var(--text-secondary)] border-[var(--border-default)]' },
-  LEAN: { active: 'bg-[#3B82F6]/20 text-[#3B82F6] border-[#3B82F6]/30', inactive: 'bg-[var(--bg-surface-2)] text-[var(--text-secondary)] border-[var(--border-default)]' },
-  FADE: { active: 'bg-[#FF4757]/20 text-[#FF4757] border-[#FF4757]/30', inactive: 'bg-[var(--bg-surface-2)] text-[var(--text-secondary)] border-[var(--border-default)]' },
+  LOCK: { active: 'bg-[var(--color-lock)]/15 text-[var(--color-lock)] border-[var(--color-lock)]/40', inactive: PILL_OFF },
+  PLAY: { active: 'bg-[var(--color-play)]/15 text-[var(--color-play)] border-[var(--color-play)]/40', inactive: PILL_OFF },
+  LEAN: { active: 'bg-[var(--color-lean)]/15 text-[var(--color-lean)] border-[var(--color-lean)]/40', inactive: PILL_OFF },
+  FADE: { active: 'bg-[var(--color-fade)]/15 text-[var(--color-fade)] border-[var(--color-fade)]/40', inactive: PILL_OFF },
+}
+
+/** Left accent per tier, used on rows and mobile cards. */
+const TIER_ACCENT: Record<string, string> = {
+  LOCK: 'shadow-[inset_3px_0_0_var(--color-lock)]',
+  PLAY: 'shadow-[inset_3px_0_0_var(--color-play)]',
+  FADE: 'shadow-[inset_3px_0_0_rgba(255,71,87,0.35)]',
 }
 
 // ── Shared small components ──────────────────────────────────────────────────
@@ -122,13 +130,13 @@ function AltLineChip({ alt, mainLine, mainDir, statType }: { alt: AltLine; mainL
 
 // ── Filter pill components ───────────────────────────────────────────────────
 
-const PILL_BASE = 'rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all duration-150 cursor-pointer'
-const PILL_INACTIVE = 'bg-[var(--bg-surface-2)] border-[var(--border-default)] text-[var(--text-secondary)] hover:border-primary/30'
-const PILL_ACTIVE = 'bg-primary/15 border-primary/30 text-[#A29BFE]'
+const PILL_BASE = 'rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-[background-color,border-color,color] duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
+const PILL_INACTIVE = PILL_OFF
+const PILL_ACTIVE = 'bg-primary/20 border-primary/50 text-[#C9C3FF]'
 
 function Pill({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button onClick={onClick} className={`${PILL_BASE} ${active ? PILL_ACTIVE : PILL_INACTIVE}`}>
+    <button type="button" aria-pressed={active} onClick={onClick} className={`${PILL_BASE} ${active ? PILL_ACTIVE : PILL_INACTIVE}`}>
       {children}
     </button>
   )
@@ -138,6 +146,8 @@ function ConfidencePill({ label, active, onClick }: { label: ConfidenceLabel; ac
   const colors = LABEL_COLORS[label]
   return (
     <button
+      type="button"
+      aria-pressed={active}
       onClick={onClick}
       className={`${PILL_BASE} ${active ? colors.active : colors.inactive}`}
     >
@@ -198,6 +208,7 @@ export function PropsTable({
 
   return (
     <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4 rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 backdrop-blur-sm p-3 sm:p-4">
 
       {/* ── Search bar ── */}
       <div className="relative">
@@ -211,9 +222,10 @@ export function PropsTable({
         <input
           type="text"
           placeholder="Search player..."
+          aria-label="Search player"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="bg-[var(--bg-surface-2)] border border-[var(--border-default)] rounded-xl px-4 py-3 text-sm text-foreground placeholder:text-[var(--text-tertiary)] focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/30 w-full pl-9"
+          className="bg-[#0F1117]/70 border border-white/[0.08] rounded-xl px-4 py-3 text-base sm:text-sm text-foreground placeholder:text-[var(--text-tertiary)] focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/30 w-full pl-9"
         />
       </div>
 
@@ -267,7 +279,7 @@ export function PropsTable({
       <div
         className={filtersOpen
           ? 'flex flex-col gap-3 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-[70] max-md:max-h-[80vh] max-md:overflow-y-auto max-md:rounded-t-2xl max-md:border-t max-md:border-[var(--border-default)] max-md:bg-[var(--bg-surface)] max-md:p-4 max-md:pb-[calc(env(safe-area-inset-bottom)+16px)]'
-          : 'hidden md:flex flex-col gap-3'}
+          : 'hidden md:grid md:grid-cols-[auto_1fr] md:gap-x-6 md:gap-y-3 md:items-center'}
         role={filtersOpen ? 'dialog' : undefined}
         aria-label={filtersOpen ? 'Filters' : undefined}
       >
@@ -277,7 +289,7 @@ export function PropsTable({
         </div>
 
         {/* Direction */}
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1.5 md:contents">
           <span className="text-[10px] text-[var(--text-tertiary)] uppercase tracking-wider font-semibold">Direction</span>
           <div className="flex flex-wrap gap-1.5">
             <Pill active={directionFilter === 'all'} onClick={() => setDirectionFilter('all')}>Over + Under</Pill>
@@ -287,7 +299,7 @@ export function PropsTable({
         </div>
 
         {/* Stat type */}
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1.5 md:contents">
           <span className="text-[10px] text-[var(--text-tertiary)] uppercase tracking-wider font-semibold">Stat Type</span>
           <div className="flex flex-wrap gap-1.5">
             <Pill active={statFilter === 'all'} onClick={() => setStatFilter('all')}>All</Pill>
@@ -298,7 +310,7 @@ export function PropsTable({
         </div>
 
         {/* Confidence */}
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1.5 md:contents">
           <span className="text-[10px] text-[var(--text-tertiary)] uppercase tracking-wider font-semibold">Confidence</span>
           <div className="flex flex-wrap gap-1.5">
             <Pill active={labelFilter === 'all'} onClick={() => setLabelFilter('all')}>All</Pill>
@@ -310,7 +322,7 @@ export function PropsTable({
 
         {/* Games */}
         {games.length > 1 && (
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1.5 md:contents">
             <span className="text-[10px] text-[var(--text-tertiary)] uppercase tracking-wider font-semibold">Game</span>
             <div className="flex flex-wrap gap-1.5">
               <Pill active={gameFilter === 'all'} onClick={() => setGameFilter('all')}>All Games</Pill>
@@ -322,8 +334,16 @@ export function PropsTable({
         )}
 
         {/* Prop count (desktop) / apply button (phone sheet) */}
-        <div className="hidden md:flex items-center justify-end">
-          <span className="text-sm text-[var(--text-secondary)]">{filtered.length} prop{filtered.length === 1 ? '' : 's'}</span>
+        <div className="hidden md:flex md:col-span-2 items-center justify-between border-t border-white/[0.06] pt-3">
+          <span className="text-sm text-[var(--text-secondary)]">
+            Showing <span className="font-semibold text-foreground tabular-nums">{filtered.length}</span> of {props.length} props
+          </span>
+          {(directionFilter !== 'all' || statFilter !== 'all' || labelFilter !== 'all' || gameFilter !== 'all' || search) && (
+            <button type="button" className="text-xs text-[var(--text-secondary)] hover:text-foreground underline-offset-4 hover:underline"
+              onClick={() => { setSearch(''); setDirectionFilter('all'); setStatFilter('all'); setLabelFilter('all'); setGameFilter('all') }}>
+              Reset filters
+            </button>
+          )}
         </div>
         <button type="button" onClick={() => setFiltersOpen(false)}
           className="md:hidden mt-1 w-full rounded-xl bg-primary py-3 text-sm font-bold text-white">
@@ -331,17 +351,16 @@ export function PropsTable({
         </button>
       </div>
 
-      {/* Divider */}
-      <div className="border-t border-[var(--border-subtle)] my-2" />
+      </div>
 
       {/* ── Props list ── */}
 
       {/* Mobile cards */}
-      <div className="sm:hidden rounded-xl border border-[var(--border-default)] overflow-hidden divide-y divide-[var(--border-subtle)]">
+      <div className="sm:hidden flex flex-col gap-2">
         {filtered.length === 0 ? (
-          <div className="py-16 text-center text-[var(--text-secondary)]">No props match your filters.</div>
+          <div className="py-16 text-center text-[var(--text-secondary)] rounded-2xl border border-dashed border-[var(--border-default)]">No props match your filters.</div>
         ) : filtered.map((prop, i) => (
-          <div key={`${prop.id}-${prop.stat_type}-${prop.line}-${i}`} className={`min-h-[44px] px-4 py-3 hover:bg-[var(--bg-surface-2)] border-b border-[var(--border-subtle)] transition-colors ${i % 2 === 0 ? '' : 'bg-[var(--bg-surface)]/50'}`}>
+          <div key={`${prop.id}-${prop.stat_type}-${prop.line}-${i}`} className={`min-h-[44px] px-4 py-3 rounded-xl border border-white/[0.07] bg-[var(--bg-surface)] ${TIER_ACCENT[prop.confidence_label ?? ''] ?? ''}`}>
             <div className="flex items-center justify-between gap-2 mb-1">
               <div className="flex items-center gap-1.5 min-w-0">
                 <Link href={`/player/${encodeURIComponent(prop.player_name)}`}
@@ -360,17 +379,17 @@ export function PropsTable({
               </div>
             </div>
             <div className="flex items-center gap-3 text-xs text-[var(--text-secondary)]">
-              <span className="font-semibold text-[var(--text-secondary)]">{STAT_LABELS[prop.stat_type] ?? prop.stat_type}</span>
-              <span className="flex items-center font-mono text-xs text-[var(--text-secondary)]">
-                {prop.line}
-                <LineMovement opening={prop.opening_line} current={prop.line} />
-              </span>
-              <span className={prop.direction === 'over' ? 'text-blue-400 font-semibold' : 'text-orange-400 font-semibold'}>
-                {prop.direction.toUpperCase()}
+              <span>
+                <span className={prop.direction === 'over' ? 'text-blue-400 font-semibold' : 'text-orange-400 font-semibold'}>
+                  {prop.direction === 'over' ? 'Over' : 'Under'}
+                </span>{' '}
+                <span className="font-mono text-foreground">{prop.line}</span>
+                <LineMovement opening={prop.opening_line} current={prop.line} />{' '}
+                <span className="font-semibold">{STAT_LABELS[prop.stat_type] ?? prop.stat_type}</span>
               </span>
               <SharpMoneyBadge opening={prop.opening_line} current={prop.line} direction={prop.direction} />
             </div>
-            <PropReasonChips reason={prop.confidence_reason} />
+            <PropReasonChips reason={prop.confidence_reason} max={4} />
             {prop.altLines && prop.altLines.length > 0 && (
               <AltLinesPanel mainLine={prop.line} altLines={prop.altLines} direction={prop.direction} statType={prop.stat_type} />
             )}
@@ -379,10 +398,10 @@ export function PropsTable({
       </div>
 
       {/* Desktop table */}
-      <div className="hidden sm:block overflow-x-auto rounded-xl border border-[var(--border-default)]">
+      <div className="hidden sm:block overflow-x-auto rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/60">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-[var(--border-default)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] text-xs uppercase tracking-wider">
+            <tr className="border-b border-white/[0.07] bg-white/[0.02] text-[var(--text-tertiary)] text-[11px] uppercase tracking-wider">
               <th className="px-4 py-3 text-left">Player</th>
               <th className="px-4 py-3 text-left">Stat</th>
               <th className="px-4 py-3 text-right">Line</th>
@@ -400,10 +419,11 @@ export function PropsTable({
               return (
                 <React.Fragment key={rowKey}>
                   <tr
-                    className={`min-h-[44px] border-b border-[var(--border-subtle)] transition-colors ${i % 2 === 0 ? '' : 'bg-[var(--bg-surface)]/50'} ${hasAlts ? 'cursor-pointer hover:bg-[var(--bg-surface-2)]' : 'hover:bg-[var(--bg-surface-2)]'}`}
+                    className={`min-h-[44px] border-b border-white/[0.05] transition-colors ${isOpen ? 'bg-white/[0.03]' : ''} ${hasAlts ? 'cursor-pointer hover:bg-white/[0.035]' : 'hover:bg-white/[0.035]'}`}
                     onClick={hasAlts ? () => setExpandedId(expandedId === rowKey ? null : rowKey) : undefined}
+                    aria-expanded={hasAlts ? isOpen : undefined}
                   >
-                    <td className="px-4 py-3 font-semibold text-sm text-foreground">
+                    <td className={`px-4 py-3 font-semibold text-sm text-foreground ${TIER_ACCENT[prop.confidence_label ?? ''] ?? ''}`}>
                       <div className="flex items-center gap-1.5">
                         <Link
                           href={`/player/${encodeURIComponent(prop.player_name)}`}
@@ -418,7 +438,7 @@ export function PropsTable({
                     <td className="px-4 py-3 text-xs text-[var(--text-secondary)] font-mono">{STAT_LABELS[prop.stat_type] ?? prop.stat_type}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-2">
-                        <span className="flex items-center font-mono text-xs text-[var(--text-secondary)]">
+                        <span className="flex items-center font-mono text-sm text-foreground">
                           {prop.line}
                           <LineMovement opening={prop.opening_line} current={prop.line} />
                         </span>
@@ -439,8 +459,8 @@ export function PropsTable({
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className={prop.direction === 'over' ? 'text-blue-400' : 'text-orange-400'}>
-                          {prop.direction.toUpperCase()}
+                        <span className={`text-xs font-semibold ${prop.direction === 'over' ? 'text-blue-400' : 'text-orange-400'}`}>
+                          {prop.direction === 'over' ? 'Over' : 'Under'}
                         </span>
                         <SharpMoneyBadge opening={prop.opening_line} current={prop.line} direction={prop.direction} />
                       </div>
@@ -456,7 +476,7 @@ export function PropsTable({
                       </div>
                     </td>
                     <td className="px-4 py-3 max-w-xs">
-                      <PropReasonChips reason={prop.confidence_reason} />
+                      <PropReasonChips reason={prop.confidence_reason} max={4} />
                     </td>
                   </tr>
 
@@ -468,7 +488,7 @@ export function PropsTable({
                           className="overflow-hidden transition-all duration-300 ease-in-out"
                           style={{ maxHeight: isOpen ? `${prop.altLines!.length * 60 + 32}px` : '0px' }}
                         >
-                          <div className="px-4 py-3 bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] flex flex-wrap gap-2">
+                          <div className="px-4 py-3 bg-[#0F1117]/50 border-t border-white/[0.05] flex flex-wrap gap-2">
                             {prop.altLines!.map((alt, j) => (
                               <AltLineChip key={j} alt={alt} mainLine={prop.line} mainDir={prop.direction} statType={prop.stat_type} />
                             ))}

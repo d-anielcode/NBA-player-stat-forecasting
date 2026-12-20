@@ -184,7 +184,7 @@ export default function GamePropsTable({
                 <OpponentChip ctx={oppCtx.get(prop.id)!} direction={prop.direction} />
               )}
             </div>
-            <PropReasonChips reason={prop.confidence_reason} />
+            <PropReasonChips reason={prop.confidence_reason} max={4} />
             {prop.altLines && prop.altLines.length > 0 && (
               <AltLinesPanel mainLine={prop.line} altLines={prop.altLines} direction={prop.direction} statType={prop.stat_type} />
             )}
@@ -281,7 +281,7 @@ export default function GamePropsTable({
                       )
                     })()}
                     <td className="px-4 py-3 max-w-xs">
-                      <PropReasonChips reason={prop.confidence_reason} />
+                      <PropReasonChips reason={prop.confidence_reason} max={4} />
                     </td>
                   </tr>
 
