@@ -3,6 +3,9 @@ import { supabase } from '@/lib/supabase'
 import { applyCalibration, calibratedPct } from '@/lib/calibration'
 import { loadLineupMap, lineupBadgeFor } from '@/lib/lineups'
 import { LineupBadge } from '@/components/LineupBadge'
+import { PageHero } from '@/components/layout/PageHero'
+import { StatTile } from '@/components/layout/StatTile'
+import { etYmd } from '@/lib/game-day'
 
 export const dynamic = 'force-dynamic'
 
@@ -116,13 +119,11 @@ async function getFeedData(): Promise<{ parlays: CuratedParlay[]; streakState: S
 }
 
 function formatDate(dateStr: string): string {
-  const d = new Date(dateStr + 'T12:00:00')
-  const today     = new Date(); today.setHours(0, 0, 0, 0)
-  const yesterday = new Date(today); yesterday.setDate(yesterday.getDate() - 1)
-  const target    = new Date(dateStr + 'T00:00:00')
-  if (target.getTime() === today.getTime())     return 'Today'
-  if (target.getTime() === yesterday.getTime()) return 'Yesterday'
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  const today = etYmd(new Date())
+  const yesterday = etYmd(new Date(Date.now() - 86_400_000))
+  if (dateStr === today) return 'Today'
+  if (dateStr === yesterday) return 'Yesterday'
+  return new Date(dateStr + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 }
 
 /** "No parlays posted Nov 9 – Nov 14" when whole days separate two posted dates, else null. */
@@ -158,9 +159,9 @@ function formatPostedAt(iso: string): string {
 }
 
 function labelStyle(label: string | undefined) {
-  if (label === 'LOCK') return 'text-[#00D68F] bg-[#00D68F]/10 border-[#00D68F]/25'
-  if (label === 'PLAY') return 'text-[#FFB800] bg-[#FFB800]/10 border-[#FFB800]/25'
-  if (label === 'LEAN') return 'text-[#3B82F6] bg-[#3B82F6]/10 border-[#3B82F6]/25'
+  if (label === 'LOCK') return 'text-[var(--color-lock)] bg-[var(--color-lock)]/10 border-[var(--color-lock)]/25'
+  if (label === 'PLAY') return 'text-[var(--color-play)] bg-[var(--color-play)]/10 border-[var(--color-play)]/25'
+  if (label === 'LEAN') return 'text-[var(--color-lean)] bg-[var(--color-lean)]/10 border-[var(--color-lean)]/25'
   return 'text-[var(--text-tertiary)] bg-[var(--bg-surface-2)] border-[var(--border-default)]'
 }
 
@@ -171,8 +172,8 @@ function oddsStr(odds: number | undefined): string {
 
 function resultBadge(result?: 'hit' | 'miss' | 'void' | null) {
   if (!result) return null
-  if (result === 'hit')  return <span className="text-[10px] font-bold px-2 py-0.5 rounded-md border text-[#00D68F] bg-[#00D68F]/10 border-[#00D68F]/25">HIT</span>
-  if (result === 'miss') return <span className="text-[10px] font-bold px-2 py-0.5 rounded-md border text-[#FF4757] bg-[#FF4757]/10 border-[#FF4757]/25">MISS</span>
+  if (result === 'hit')  return <span className="text-[10px] font-bold px-2 py-0.5 rounded-md border text-[var(--color-lock)] bg-[var(--color-lock)]/10 border-[var(--color-lock)]/25">HIT</span>
+  if (result === 'miss') return <span className="text-[10px] font-bold px-2 py-0.5 rounded-md border text-[var(--color-fade)] bg-[var(--color-fade)]/10 border-[var(--color-fade)]/25">MISS</span>
   return <span className="text-[10px] font-bold px-2 py-0.5 rounded-md border text-[var(--text-tertiary)] bg-[var(--bg-surface-2)] border-[var(--border-default)]">VOID</span>
 }
 
@@ -199,66 +200,74 @@ export default async function FeedPage() {
   }
   const dates = [...byDate.keys()].sort((a, b) => b.localeCompare(a))
 
-  // Build 10-bar tracker: hits fill from the RIGHT, today's pending sits just
-  // after the last hit, and empty bars fill the LEFT.
-  // Example with 2 streak + pending today: [empty][empty][...][green][green][orange]
+  // Last-10 tracker: the most recent graded daily picks, oldest on the left,
+  // then today's pick (pending) on the far right. Same rule as currentStreak:
+  // ungraded past days are skipped, not counted as misses.
   const TOTAL = 10
-  const todayState: 'pending' | 'hit' | 'empty' =
-    todayPick && todayPick.result === 'hit' ? 'hit'
-    : todayPick && (todayPick.result == null || todayPick.result === undefined) ? 'pending'
-    : 'empty'
+  const todayState: 'pending' | 'hit' | 'miss' | null =
+    !todayPick ? null
+    : todayPick.result === 'hit' ? 'hit'
+    : todayPick.result === 'miss' ? 'miss'
+    : todayPick.result == null ? 'pending' : null
+  const pastResults = history
+    .filter((s) => s.game_date < todayET && (s.result === 'hit' || s.result === 'miss'))
+    .slice(0, TOTAL - (todayState ? 1 : 0))
+    .reverse()
+    .map((s) => s.result as 'hit' | 'miss')
+  const bars: Array<'hit' | 'miss' | 'pending' | 'empty'> = [
+    ...Array<'empty'>(Math.max(0, TOTAL - pastResults.length - (todayState ? 1 : 0))).fill('empty'),
+    ...pastResults,
+    ...(todayState ? [todayState] : []),
+  ]
 
-  // Count consecutive past hits (the current streak)
-  let streakHits = 0
-  for (const s of history) {
-    if (s.game_date >= new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })) continue
-    if (s.result !== 'hit') break
-    streakHits++
-    if (streakHits >= TOTAL) break
-  }
-
-  // Fill from the right: [empty...] [hits...] [today]
-  const hasToday = todayState !== 'empty' ? 1 : 0
-  const filledCount = Math.min(streakHits + hasToday, TOTAL)
-  const emptyCount  = TOTAL - filledCount
-
-  const bars: Array<'hit' | 'miss' | 'pending' | 'empty'> = []
-  for (let i = 0; i < emptyCount; i++) bars.push('empty')
-  for (let i = 0; i < Math.min(streakHits, TOTAL - hasToday); i++) bars.push('hit')
-  if (hasToday) bars.push(todayState)
+  const todayCount = byDate.get(todayET)?.length ?? 0
+  const graded = parlays.filter((p) => p.result === 'hit' || p.result === 'miss')
+  const gradedCount = graded.length
+  const hitCount = graded.filter((p) => p.result === 'hit').length
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 flex flex-col gap-6">
 
-      {/* Header */}
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold text-[var(--text-primary)]">Feed</h1>
-        <p className="text-[var(--text-tertiary)] text-sm">The daily pick and model-built parlays, with the model&apos;s chance each one hits</p>
-      </div>
-
-      {/* Streak Tracker — compact single-row bar */}
-      <div className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-xl px-4 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <span className="text-sm font-semibold text-[var(--text-secondary)]" title="How many days in a row the daily pick has hit">Daily pick · hits in a row</span>
+      <PageHero
+        eyebrow="Model-built parlays"
+        title="Feed"
+        accent="teal"
+        description="The daily pick and the parlays the model builds from the strongest props each morning, with its estimated chance that every leg hits."
+      >
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 max-w-2xl">
+          <StatTile value={currentStreak} label="Daily pick streak" hint="Hits in a row" tone="lock" />
+          <StatTile value={todayCount} label="Today's parlays" hint={todayCount ? 'Posted this morning' : 'Posted by about 5 AM ET'} tone="primary" />
+          <div className="col-span-2 sm:col-span-1">
+            <StatTile
+              value={gradedCount ? Math.round((hitCount / gradedCount) * 100) : null}
+              suffix="%"
+              label="Parlays hit"
+              hint={gradedCount ? `${hitCount} of ${gradedCount} graded in the feed below` : 'None graded yet'}
+              tone="play"
+            />
+          </div>
+        </div>
+        <div className="flex items-center gap-3" aria-label={`Daily pick: ${currentStreak} hits in a row`}>
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-white/45">Last 10</span>
           <div className="flex items-center gap-1">
             {bars.map((state, i) => (
               <div
                 key={i}
-                className={`w-4 h-4 rounded-sm transition-colors ${
-                  state === 'hit'     ? 'bg-[#00D68F]'
-                  : state === 'miss'  ? 'bg-[#FF4757]'
-                  : state === 'pending' ? 'bg-[#FFB800]'
-                  : 'bg-[var(--bg-surface-2)] border border-[var(--border-default)]'
+                className={`w-5 h-2 rounded-full ${
+                  state === 'hit'       ? 'bg-[var(--color-lock)] shadow-[0_0_8px_rgba(0,214,143,0.5)]'
+                  : state === 'miss'    ? 'bg-[var(--color-fade)]'
+                  : state === 'pending' ? 'bg-[var(--color-play)] animate-pulse'
+                  : 'bg-white/10'
                 }`}
               />
             ))}
           </div>
+          {todayState === 'pending' && <span className="text-[11px] text-[var(--color-play)]">Today pending</span>}
         </div>
-        <span className="text-lg font-black text-[#00D68F] font-mono">{currentStreak}</span>
-      </div>
+      </PageHero>
 
       {parlays.length === 0 ? (
-        <div className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-xl p-16 text-center flex flex-col gap-3">
+        <div className="rounded-2xl border border-dashed border-[var(--border-default)] p-16 text-center flex flex-col gap-3">
           <p className="text-[var(--text-secondary)] text-sm font-semibold">No parlays posted yet</p>
           <p className="text-[var(--text-tertiary)] text-xs max-w-xs mx-auto leading-relaxed">
             Auto-curated parlays are generated daily after props are pulled. Check back soon.
@@ -274,13 +283,13 @@ export default async function FeedPage() {
 
           {/* Date header */}
           <div className="flex items-center gap-3">
-            <p className="text-xs text-[var(--text-tertiary)] uppercase tracking-widest font-semibold">{formatDate(date)}</p>
-            <div className="flex-1 h-px bg-[var(--border-subtle)]" />
+            <h2 className="text-sm font-bold text-foreground">{formatDate(date)}</h2>
+            <div className="flex-1 h-px bg-gradient-to-r from-white/10 to-transparent" />
           </div>
 
           {/* Announcements for this date */}
           {(announcementsByDate.get(date) ?? []).map((ann) => (
-            <div key={ann.id} className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-xl overflow-hidden">
+            <div key={ann.id} className="bg-[var(--bg-surface)]/70 border border-white/[0.07] rounded-2xl overflow-hidden">
               <div className={`h-px w-full bg-gradient-to-r from-transparent ${
                 ann.type === 'pass2_update' ? 'via-[#FFB800]/40' : 'via-[#3B82F6]/30'
               } to-transparent`} />
@@ -310,6 +319,7 @@ export default async function FeedPage() {
           ))}
 
           {/* Parlay cards — value first, combo, then premium, then jackpot */}
+          <div className="grid gap-3 lg:grid-cols-2 items-start">
           {[...byDate.get(date)!].sort((a, b) => {
             const order = (t: string) => t === 'value' ? 0 : t === 'combo' ? 1 : t === 'premium' ? 2 : t === 'jackpot' ? 3 : 4
             return order(a.parlay_type) - order(b.parlay_type)
@@ -318,8 +328,9 @@ export default async function FeedPage() {
             return (
               <div
                 key={parlay.id}
-                className={`bg-[var(--bg-surface)] border rounded-xl overflow-hidden shadow-[var(--shadow-card)] ${
-                  isPremiumTier ? 'border-primary/30' : 'border-[var(--border-default)]'
+                className={`relative bg-[var(--bg-surface)] border rounded-2xl overflow-hidden shadow-[var(--shadow-card)] ${
+                  parlay.result === 'hit' ? 'border-[var(--color-lock)]/30'
+                  : isPremiumTier ? 'border-primary/30' : 'border-white/[0.07]'
                 }`}
               >
                 {/* Pass 2 update banner */}
@@ -336,33 +347,40 @@ export default async function FeedPage() {
                 )}
 
                 {/* Card header */}
-                <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
-                  <div className="flex items-center gap-2 flex-wrap min-w-0">
-                    <p className="text-base font-black text-[var(--text-primary)]">{parlay.legs.length}-leg parlay</p>
-                    {resultBadge(parlay.result)}
-                    {(() => {
-                      const p = modelParlayProb(parlay.legs as FeedLeg[])
-                      return p != null && (
-                        <span
-                          className="text-[11px] text-[var(--text-secondary)] tabular-nums"
+                {(() => {
+                  const prob = modelParlayProb(parlay.legs as FeedLeg[])
+                  const pct = prob != null ? Math.round(prob * 100) : null
+                  return (
+                    <div className="px-4 pt-4 pb-3 border-b border-white/[0.06] flex items-start justify-between gap-3 bg-gradient-to-b from-white/[0.03] to-transparent">
+                      <div className="min-w-0 flex flex-col gap-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="text-base font-bold text-[var(--text-primary)]">{parlay.legs.length}-leg parlay</p>
+                          {resultBadge(parlay.result)}
+                        </div>
+                        <p className="text-[11px] text-[var(--text-tertiary)]">
+                          Posted {formatPostedAt(parlay.created_at)}
+                          {parlay.est_multiplier != null && (
+                            <span title="Approximate payout multiple at the listed odds">
+                              {' · '}<span className="font-mono font-semibold text-[#C9C3FF]">pays ~{parlay.est_multiplier.toFixed(1)}×</span>
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                      {pct != null && (
+                        <div
+                          className="shrink-0 text-right"
                           title="Chance all legs hit, multiplying each leg's historical hit rate (assumes the legs are independent)."
                         >
-                          Model: ~{Math.round(p * 100)}% to hit
-                        </span>
-                      )
-                    })()}
-                    {parlay.est_multiplier != null && (
-                      <span className="bg-primary/15 text-[#A29BFE] px-2 py-0.5 rounded-md text-xs font-semibold font-mono" title="Approximate payout multiple at the listed odds">
-                        pays ~{parlay.est_multiplier.toFixed(1)}×
-                      </span>
-                    )}
-                  </div>
-                  <div className="shrink-0 text-right ml-3">
-                    <p className="text-[11px] text-[var(--text-tertiary)] mt-0.5">
-                      Posted {formatPostedAt(parlay.created_at)}
-                    </p>
-                  </div>
-                </div>
+                          <div className="text-2xl font-bold font-mono leading-none text-foreground tabular-nums">~{pct}%</div>
+                          <div className="mt-1 text-[10px] uppercase tracking-wider text-[var(--text-tertiary)]">model hit chance</div>
+                          <div className="mt-1.5 h-1 w-20 ml-auto rounded-full bg-white/10 overflow-hidden">
+                            <div className="meter-fill h-full rounded-full bg-gradient-to-r from-primary to-[var(--color-lock)] origin-left" style={{ width: `${Math.min(100, pct)}%` }} />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })()}
 
                 {/* Legs */}
                 <div className="flex flex-col">
@@ -370,7 +388,7 @@ export default async function FeedPage() {
                     <Link
                       key={`${leg.player_name}-${leg.stat_type}-${i}`}
                       href={`/player/${encodeURIComponent(leg.player_name)}`}
-                      className="px-4 py-2.5 flex items-center justify-between border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-surface-2)] transition-colors"
+                      className="px-4 py-2.5 flex items-center justify-between gap-2 border-b border-white/[0.05] last:border-b-0 hover:bg-white/[0.035] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <span className="text-xs font-black text-[var(--text-tertiary)] w-3 shrink-0">{i + 1}</span>
@@ -383,19 +401,19 @@ export default async function FeedPage() {
                             )}
                           </p>
                           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                            <span className={`font-bold ${leg.direction === 'over' ? 'text-[#00D68F]' : 'text-[#FF4757]'}`}>
-                              {leg.direction.toUpperCase()}
+                            <span className={`font-semibold ${leg.direction === 'over' ? 'text-blue-400' : 'text-orange-400'}`}>
+                              {leg.direction === 'over' ? 'Over' : 'Under'}
                             </span>
-                            {' '}{leg.line} {STAT_LABELS[leg.stat_type] ?? leg.stat_type}
-                            <span className="ml-2 text-[#FFB800]/50 font-semibold">{oddsStr(leg.odds)}</span>
+                            {' '}<span className="font-mono text-foreground">{leg.line}</span> {STAT_LABELS[leg.stat_type] ?? leg.stat_type}
+                            <span className="ml-2 font-mono text-[var(--text-tertiary)]">{oddsStr(leg.odds)}</span>
                           </p>
                         </div>
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
                         {leg.l10_hits != null && leg.l10_total != null && (
-                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded border text-[#00D68F] bg-[#00D68F]/10 border-[#00D68F]/20 whitespace-nowrap">
-                            {leg.l10_hits} of last {leg.l10_total}
+                          <span className="hidden sm:inline text-[10px] font-semibold px-1.5 py-0.5 rounded border text-[var(--text-secondary)] bg-white/[0.04] border-white/10 whitespace-nowrap tabular-nums">
+                            {leg.l10_hits}/{leg.l10_total} L10
                           </span>
                         )}
                         {leg.confidence_label && (
@@ -411,11 +429,12 @@ export default async function FeedPage() {
               </div>
             )
           })}
+          </div>
         </div>
       ))}
 
       {/* How Prizm Feed Works — explainer */}
-      <details className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-xl overflow-hidden">
+      <details className="bg-[var(--bg-surface)]/70 border border-white/[0.07] rounded-2xl overflow-hidden">
         <summary className="p-4 cursor-pointer select-none flex items-center justify-between">
           <span className="text-sm font-bold text-[var(--text-secondary)]">How Prizm Feed Works</span>
           <span className="text-[10px] text-[var(--text-tertiary)] uppercase tracking-wider">tap to expand</span>
