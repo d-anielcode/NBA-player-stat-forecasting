@@ -61,3 +61,13 @@ def test_enrich_early_run_does_not_require_spreads():
     assert 'spread' in enrich_coverage(r, games_today=9)
     assert enrich_coverage(r, games_today=9, require_spreads=False) is None
     assert 'enriched' in enrich_coverage({'enriched': 0}, games_today=9, require_spreads=False)
+
+
+def test_spread_check_uses_matched_games_not_raw_count():
+    base = {'enriched': 400, 'teamSources': {'roster': 150, 'logs': 0, 'none': 0}}
+    # ESPN returned 12 games (other dates) but none matched tonight's 4 -> fail
+    assert 'spread' in enrich_coverage({**base, 'espnSpreadsLoaded': 12, 'espnSpreadsMatched': 0}, 4)
+    # all 4 matched, even though raw count includes tomorrow -> ok
+    assert enrich_coverage({**base, 'espnSpreadsLoaded': 14, 'espnSpreadsMatched': 4}, 4) is None
+    # older responses without the matched field still use the raw count
+    assert enrich_coverage({**base, 'espnSpreadsLoaded': 4}, 4) is None

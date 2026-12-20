@@ -598,6 +598,11 @@ async function runEnrichment(force = false) {
   }
 
   // ── Score every prop ──────────────────────────────────────────────────────
+  // Games (home|away) among the props, and those that actually found ESPN odds.
+  // The pipeline's coverage check uses the matched count: spreadMap.size also
+  // counts other dates' games, so it could pass while tonight's games had none.
+  const propSpreadGames    = new Set<string>()
+  const matchedSpreadGames = new Set<string>()
   const updates = props.map((prop) => {
     const logs = logsMap.get(normalizePlayerName(prop.player_name)) ?? []
     const { isHome, opponentAbbr, playerTeamAbbr } = deriveMatchupContext(prop, logs, rosterMap)
@@ -608,6 +613,10 @@ async function runEnrichment(force = false) {
     const awayAbbr  = prop.away_team ? (TEAM_ABBR[prop.away_team] ?? null) : null
     const spreadKey = homeAbbr && awayAbbr ? `${homeAbbr}|${awayAbbr}` : null
     const gameOdds  = spreadKey ? (spreadMap.get(spreadKey) ?? null) : null
+    if (spreadKey) {
+      propSpreadGames.add(spreadKey)
+      if (gameOdds) matchedSpreadGames.add(spreadKey)
+    }
     const spread    = gameOdds?.spread ?? null
     const gameTotal = gameOdds?.total  ?? null
 
@@ -897,7 +906,9 @@ async function runEnrichment(force = false) {
     teamsWithDefenseData: defMap.size,
     teamsWithDvpData: dvpMap.size,
     teamsOnB2B: yesterdayTeams.size,
-    espnSpreadsLoaded: spreadMap.size / 2,
+    espnSpreadsLoaded: spreadMap.size / 2,       // all games ESPN returned (today + tomorrow ET)
+    espnSpreadsMatched: matchedSpreadGames.size, // prop games that found a spread
+    propGames: propSpreadGames.size,
     espnInjuriesLoaded: injuredCount,
   }
 }

@@ -19,7 +19,11 @@ def enrich_coverage(resp, games_today, require_spreads=True):
     total = sum(ts.get(k, 0) for k in ('roster', 'logs', 'none'))
     if total and ts.get('none', 0) / total > MAX_UNRESOLVED_TEAM_SHARE:
         return f"team unresolved for {ts.get('none')}/{total} players"
-    spreads = resp.get('espnSpreadsLoaded') or 0
+    # espnSpreadsMatched = prop games that actually found a spread. The raw
+    # espnSpreadsLoaded also counts other dates' games, so it can pass while
+    # tonight's games have none. Fall back to it for older responses.
+    matched = resp.get('espnSpreadsMatched')
+    spreads = matched if matched is not None else (resp.get('espnSpreadsLoaded') or 0)
     if require_spreads and spreads < MIN_SPREAD_SHARE * games_today:
         return f'spread loaded for {spreads}/{games_today} games'
     return None
