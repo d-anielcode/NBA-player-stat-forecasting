@@ -7,6 +7,7 @@ import { MobileNav } from '@/components/MobileNav'
 import { Logo } from '@/components/Logo'
 import { ModeToggle } from '@/components/ModeToggle'
 import Link from 'next/link'
+import { SmoothScroll } from '@/components/motion/SmoothScroll'
 
 const inter = Inter({ variable: '--font-sans', subsets: ['latin'] })
 const jetbrainsMono = JetBrains_Mono({ variable: '--font-mono', subsets: ['latin'] })
@@ -62,6 +63,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </footer>
 
         <MobileNav />
+        <SmoothScroll />
       </body>
     </html>
   )

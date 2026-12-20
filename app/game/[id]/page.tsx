@@ -276,12 +276,12 @@ export default async function GamePage({
       {/* Confidence summary */}
       {props.length > 0 && (
         <div className="flex gap-3 flex-wrap">
-          <div className="px-4 py-2 rounded-lg bg-violet-500/10 border border-violet-500/20 text-sm">
-            <span className="text-violet-400 font-semibold">{lock}</span>
+          <div className="px-4 py-2 rounded-lg bg-[var(--color-lock)]/10 border border-[var(--color-lock)]/20 text-sm">
+            <span className="text-[var(--color-lock)] font-semibold">{lock}</span>
             <span className="text-white/40 ml-1.5">Lock</span>
           </div>
-          <div className="px-4 py-2 rounded-lg bg-green-500/10 border border-green-500/20 text-sm">
-            <span className="text-emerald-400 font-semibold">{play}</span>
+          <div className="px-4 py-2 rounded-lg bg-[var(--color-play)]/10 border border-[var(--color-play)]/20 text-sm">
+            <span className="text-[var(--color-play)] font-semibold">{play}</span>
             <span className="text-white/40 ml-1.5">Play</span>
           </div>
           <div className="px-4 py-2 rounded-lg bg-red-500/10 border border-red-500/20 text-sm">

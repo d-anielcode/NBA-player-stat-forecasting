@@ -138,8 +138,8 @@ export default function ResultsHistory({ results }: Props) {
               <div className={`grid ${tiers.length === 4 ? 'grid-cols-[auto_1fr_1fr_1fr_1fr_1fr]' : 'grid-cols-[auto_1fr_1fr_1fr_1fr]'} gap-x-2 sm:gap-x-4 gap-y-2 text-[11px]`}>
                 {/* Header */}
                 <div className="text-white/20 uppercase tracking-wider">Date</div>
-                <div className="text-violet-400/60 uppercase tracking-wider text-right">LOCK</div>
-                <div className="text-emerald-400/60 uppercase tracking-wider text-right">PLAY</div>
+                <div className="text-[var(--color-lock)]/60 uppercase tracking-wider text-right">LOCK</div>
+                <div className="text-[var(--color-play)]/60 uppercase tracking-wider text-right">PLAY</div>
                 {tiers.length === 4 && <div className="text-[#3B82F6]/60 uppercase tracking-wider text-right">LEAN</div>}
                 <div className="text-red-400/60 uppercase tracking-wider text-right">FADE</div>
                 <div className="text-white/20 uppercase tracking-wider text-right">Picks</div>
