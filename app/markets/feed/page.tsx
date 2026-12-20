@@ -22,7 +22,7 @@ export default async function MarketsFeed() {
 
       <div className="mt-6 space-y-8">
         {games.length === 0 ? (
-          <div className="rounded-xl border border-white/10 bg-white/[0.03] p-5">
+          <div className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-5">
             <p className="text-sm text-[var(--text-primary)]">No model picks match Kalshi rungs yet today.</p>
             <p className="mt-2 text-xs text-[var(--text-secondary)]">
               A pick needs a LOCK or PLAY sportsbook line that maps exactly onto a Kalshi rung (an over 24.5 is the 25+

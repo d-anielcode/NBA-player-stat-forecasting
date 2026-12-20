@@ -1,87 +1,12 @@
 import Link from 'next/link'
-import { supabase } from '@/lib/supabase'
 import { CURRENT_SEASON } from '@/lib/constants'
 import { seasonDateRange } from '@/lib/season'
-import { playerNameVariants } from '@/lib/player-aliases'
-import { normalizePlayerName } from '@/lib/lineups'
-import {
-  dedupeLogsByDate, groupLadders, hitRate, MARKET_STATS, STAT_LABEL, type LadderLog, type MarketRow, type MarketStat,
-} from '@/lib/kalshi/ladder'
+import { groupLadders, hitRate, MARKET_STATS, STAT_LABEL, type MarketStat } from '@/lib/kalshi/ladder'
+import { loadLogs, loadMarkets, STALE_MS } from '@/lib/kalshi/ladder-data'
 import { MarketLadders, type RatesFor } from '@/components/MarketLadders'
+import { MarketsHeader } from '@/components/ModelPicks'
 
 export const dynamic = 'force-dynamic'
-
-const PAGE = 1000
-const STALE_MS = 90 * 60 * 1000
-
-// Postgres numeric can arrive as a string from PostgREST; coerce defensively.
-const num = (v: unknown): number | null => (v == null || v === '' ? null : Number(v))
-
-async function loadMarkets(gameDate: string): Promise<MarketRow[]> {
-  const out: MarketRow[] = []
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase.from('kalshi_markets')
-      .select('ticker, stat, player, strike, game_date, away, home, yes_bid, yes_ask, first_yes_ask, volume, status, updated_at')
-      .eq('game_date', gameDate).in('stat', [...MARKET_STATS])
-      .order('ticker').range(from, from + PAGE - 1)
-    if (error) { console.error('[markets/props]', error.message); break }
-    for (const r of (data ?? []) as Record<string, unknown>[]) {
-      out.push({
-        ...(r as unknown as MarketRow),
-        strike: Number(r.strike),
-        volume: Number(r.volume ?? 0),
-        yes_bid: num(r.yes_bid),
-        yes_ask: num(r.yes_ask),
-        first_yes_ask: num(r.first_yes_ask),
-      })
-    }
-    if (!data || data.length < PAGE) break
-  }
-  return out
-}
-
-type LogRow = LadderLog & { player_name: string }
-
-// Enough history before the season opener for L10 in the first weeks.
-const LOOKBACK_DAYS = 60
-
-/** Logs keyed by the Kalshi player name (alias-aware), one per game, newest first. */
-async function loadLogs(players: string[]): Promise<Map<string, LadderLog[]>> {
-  const names = [...new Set(players.flatMap(playerNameVariants))]
-  const start = new Date(`${seasonDateRange(CURRENT_SEASON).start}T00:00:00Z`)
-  const since = new Date(start.getTime() - LOOKBACK_DAYS * 86_400_000).toISOString().slice(0, 10)
-  const batches: string[][] = []
-  for (let i = 0; i < names.length; i += 100) batches.push(names.slice(i, i + 100))
-  const results = await Promise.all(batches.map(async (batch) => {
-    const out: LogRow[] = []
-    for (let from = 0; ; from += PAGE) {
-      const { data, error } = await supabase.from('player_game_logs')
-        .select('player_name, game_date, points, rebounds, assists, steals, blocks, fg3m, pra, minutes')
-        .in('player_name', batch).gte('game_date', since)
-        .order('game_date', { ascending: false }).order('player_name')
-        .range(from, from + PAGE - 1)
-      if (error) { console.error('[markets/props] logs', error.message); break }
-      out.push(...((data ?? []) as LogRow[]))
-      if (!data || data.length < PAGE) break
-    }
-    return out
-  }))
-
-  const byNorm = new Map<string, LogRow[]>()
-  for (const r of results.flat()) {
-    const k = normalizePlayerName(r.player_name)
-    const list = byNorm.get(k)
-    if (list) list.push(r)
-    else byNorm.set(k, [r])
-  }
-  const byPlayer = new Map<string, LadderLog[]>()
-  for (const p of players) {
-    const keys = new Set(playerNameVariants(p).map(normalizePlayerName))
-    const logs = dedupeLogsByDate([...keys].flatMap((k) => byNorm.get(k) ?? []))
-    if (logs.length) byPlayer.set(p, logs)
-  }
-  return byPlayer
-}
 
 export default async function MarketsProps({ searchParams }: { searchParams: Promise<{ stat?: string; game?: string }> }) {
   const { stat, game } = await searchParams
@@ -122,14 +47,14 @@ export default async function MarketsProps({ searchParams }: { searchParams: Pro
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
-      <p className="text-xs font-semibold uppercase tracking-widest text-[var(--text-tertiary)]">Prediction Markets</p>
-      <h1 className="mt-1 text-2xl font-bold text-[var(--text-primary)]">Kalshi player props</h1>
-      <p className="mt-1 text-xs text-[var(--text-tertiary)]">
+      <MarketsHeader title="Kalshi player props" description="Every Kalshi rung on today's slate with how often the player has cleared it lately.">
+      <p className="text-xs text-white/55">
         {asOf ? `Prices as of ${asOf} ET` : 'No prices yet today'}
-        {stale && <span className="ml-2 text-[#FFB800]">Prices may be stale</span>}
+        {stale && <span className="ml-2 text-[var(--color-play)]">Prices may be stale</span>}
         {' · '}Break-even includes Kalshi&apos;s fee. Hit rates count games played at or above the rung.
         <span className="sm:hidden"> L10 = last 10 games; a wider screen also shows L5, season and price moves.</span>
       </p>
+      </MarketsHeader>
 
       <div className="mt-5 flex flex-wrap gap-1">
         <Link href={href({ stat: null })} className={chip(!statFilter)}>All stats</Link>

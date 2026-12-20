@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import Link from 'next/link'
+import { PageHero } from '@/components/layout/PageHero'
 import { normalizeTeamAbbr } from '@/lib/team-abbr'
 import { rungLabel, type ModelPick, type RecordSummary } from '@/lib/kalshi/model-picks'
 import type { MarketStat } from '@/lib/kalshi/ladder'
@@ -11,8 +12,8 @@ export const signedPct = (v: number) => `${v >= 0 ? '+' : ''}${(v * 100).toFixed
 export const team = (t: string) => normalizeTeamAbbr(t) ?? t
 
 const TIER_STYLE: Record<string, string> = {
-  LOCK: 'bg-[#00D68F]/15 text-[#00D68F] border-[#00D68F]/25',
-  PLAY: 'bg-[#FFB800]/15 text-[#FFB800] border-[#FFB800]/25',
+  LOCK: 'bg-[var(--color-lock)]/15 text-[var(--color-lock)] border-[var(--color-lock)]/25',
+  PLAY: 'bg-[var(--color-play)]/15 text-[var(--color-play)] border-[var(--color-play)]/25',
   STRETCH: 'bg-sky-400/15 text-sky-300 border-sky-400/25',
 }
 
@@ -34,7 +35,7 @@ export function SideBadge({ side }: { side: 'yes' | 'no' }) {
 
 export function ModelPicksDisclosure() {
   return (
-    <p className="mt-3 rounded-lg border border-[#FFB800]/20 bg-[#FFB800]/[0.06] px-3 py-2 text-xs text-[var(--text-secondary)]">
+    <p className="rounded-xl border border-[var(--color-play)]/20 bg-[var(--color-play)]/[0.06] px-3 py-2 text-xs text-[var(--text-secondary)] max-w-3xl">
       Model picks: Prizm&apos;s sportsbook model applied to Kalshi prices. On held-out sportsbook data its LOCK/PLAY
       picks lost about 5% at real odds; the record below tracks how it does on Kalshi.
     </p>
@@ -65,7 +66,7 @@ export function RecordLine({ r }: { r: RecordSummary }) {
 
 export function PickCard({ p }: { p: ModelPick }) {
   return (
-    <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+    <div className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-4 transition-colors hover:border-white/[0.14]">
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="font-semibold text-[var(--text-primary)]">{p.player}</p>
@@ -112,13 +113,12 @@ export function PicksTable({ picks }: { picks: ModelPick[] }) {
   )
 }
 
-export function MarketsHeader({ title, children }: { title: string; children?: ReactNode }) {
+/** Markets pages share the sportsbook pages' hero panel, in violet. */
+export function MarketsHeader({ title, description, children }: { title: string; description?: ReactNode; children?: ReactNode }) {
   return (
-    <header>
-      <p className="text-xs font-semibold uppercase tracking-widest text-[var(--text-tertiary)]">Prediction Markets</p>
-      <h1 className="mt-1 text-2xl font-bold text-[var(--text-primary)]">{title}</h1>
-      {children}
-    </header>
+    <PageHero eyebrow="Prediction markets · Kalshi" title={title} description={description} accent="violet">
+      {children && <div className="flex flex-col gap-2 [&>*]:mt-0">{children}</div>}
+    </PageHero>
   )
 }
 

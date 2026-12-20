@@ -14,8 +14,8 @@ const roiClass = (v: number | null, n: number) =>
 function RecordTable({ title, rows }: { title: string; rows: { key: string; label: string; record: RecordSummary }[] }) {
   return (
     <section>
-      <h2 className="mb-2 text-sm font-bold uppercase tracking-widest text-[var(--text-tertiary)]">{title}</h2>
-      <div className="overflow-x-auto rounded-xl border border-white/10 bg-white/[0.03] p-4">
+      <h2 className="mb-2 text-lg font-bold text-white">{title}</h2>
+      <div className="overflow-x-auto rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-4">
         <table className="w-full min-w-[360px] text-xs tabular-nums">
           <thead className="text-[var(--text-tertiary)]">
             <tr className="text-left">
@@ -35,7 +35,7 @@ function RecordTable({ title, rows }: { title: string; rows: { key: string; labe
             ))}
           </tbody>
         </table>
-        <p className="mt-2 text-[10px] text-[var(--text-tertiary)]">Grey rates: fewer than {MIN_RECORD_N} graded, too few to judge.</p>
+        <p className="mt-2 text-[11px] text-[var(--text-tertiary)]">Grey rates: fewer than {MIN_RECORD_N} graded, too few to judge.</p>
       </div>
     </section>
   )
@@ -57,10 +57,7 @@ export default async function MarketsPerformance() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-8 px-4 py-8">
-      <MarketsHeader title="Performance">
-        <p className="mt-1 text-sm text-[var(--text-secondary)]">
-          Kalshi model picks graded from Kalshi settlement, at the logged price plus fee. Voided markets are left out.
-        </p>
+      <MarketsHeader title="Performance" description="Kalshi model picks graded from Kalshi settlement, at the logged price plus fee. Voided markets are left out.">
         <p className="mt-1 text-xs text-[var(--text-tertiary)]">
           Stretched picks price every Kalshi rung from the model&apos;s sportsbook line. They are paper-only until a
           pre-registered replay on last season passes.
@@ -78,7 +75,7 @@ export default async function MarketsPerformance() {
       </MarketsHeader>
 
       {graded.length === 0 ? (
-        <div className="rounded-xl border border-white/10 bg-white/[0.03] p-5">
+        <div className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-5">
           <p className="text-sm text-[var(--text-secondary)]">
             Nothing graded yet. Picks are logged 30 minutes before tip and graded overnight once Kalshi settles.
           </p>
@@ -92,10 +89,10 @@ export default async function MarketsPerformance() {
           </div>
 
           <section>
-            <h2 className="mb-2 text-sm font-bold uppercase tracking-widest text-[var(--text-tertiary)]">
+            <h2 className="mb-2 text-lg font-bold text-white">
               Last {recent.length} graded
             </h2>
-            <div className="overflow-x-auto rounded-xl border border-white/10 bg-white/[0.03] p-4">
+            <div className="overflow-x-auto rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-4">
               <table className="w-full min-w-[640px] text-xs tabular-nums">
                 <thead className="text-[var(--text-tertiary)]">
                   <tr className="text-left">
@@ -109,7 +106,7 @@ export default async function MarketsPerformance() {
                     const pnl = Number(r.pnl ?? 0)
                     return (
                       <tr key={r.id} className="border-t border-white/5">
-                        <td className="py-1.5 pr-3 text-[var(--text-tertiary)]">{r.game_date}</td>
+                        <td className="py-1.5 pr-3 text-[var(--text-tertiary)] whitespace-nowrap">{new Date(`${r.game_date}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</td>
                         <td className="pr-3 font-semibold text-[var(--text-primary)]">{r.player}</td>
                         <td className="pr-3 text-[var(--text-secondary)]">{rungLabel(r.stat as MarketStat, r.strike)}</td>
                         <td className="pr-3"><SideBadge side={r.side} /></td>
