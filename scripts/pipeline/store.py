@@ -81,6 +81,16 @@ class Store:
         row = self._first('team_defense_stats', 'fetched_at', 'order=fetched_at.desc')
         return row['fetched_at'] if row else None
 
+    def db_size_bytes(self):
+        """Database size via the db_size_bytes() SQL function; None if unavailable."""
+        try:
+            r = requests.post(f'{self.url}/rpc/db_size_bytes', headers=self.h, json={}, timeout=30)
+            r.raise_for_status()
+            return int(r.json())
+        except Exception as e:  # noqa: BLE001 — a missing function must not fail the run
+            print(f'[store] db_size_bytes unavailable: {e}')
+            return None
+
 
 class NullStore:
     """Dry-run store: prints instead of writing; lookups answer 'nothing yet'."""

@@ -6,6 +6,8 @@ MAX_UNRESOLVED_TEAM_SHARE = 0.05
 MIN_SPREAD_SHARE = 0.80
 DEFENSE_MAX_AGE = timedelta(hours=48)
 PRETIP_LEAD = timedelta(minutes=75)
+DB_LIMIT_BYTES = 500 * 1024 * 1024         # Supabase free tier
+DB_WARN_BYTES = int(DB_LIMIT_BYTES * 0.85)  # fail the run (GitHub emails) well before the cap
 
 
 def enrich_coverage(resp, games_today, require_spreads=True):
@@ -68,3 +70,11 @@ def logs_ready(history_rows, log_rows):
 
 def wnba_offseason(now):
     return now.month not in (5, 6, 7, 8, 9, 10)
+
+
+def db_size(size_bytes):
+    """None when under the warning line or the size is unknown."""
+    if not size_bytes or size_bytes < DB_WARN_BYTES:
+        return None
+    mb = size_bytes / (1024 * 1024)
+    return f'database {mb:.0f} MB of the {DB_LIMIT_BYTES // (1024 * 1024)} MB free-tier limit; prune prop_history or old reasons'

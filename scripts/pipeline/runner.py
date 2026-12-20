@@ -103,6 +103,9 @@ def run_phase(phase, *, now, http, store, sleep=time.sleep, python=None, dry_run
                 elif step.kind == 'check' and step.target == 'defense_fresh':
                     error = checks.defense_fresh(store.newest_defense(), now)
                     status = 'failed' if error else 'ok'
+                elif step.kind == 'check' and step.target == 'db_size':
+                    error = checks.db_size(store.db_size_bytes())
+                    status = 'failed' if error else 'ok'
             if status == 'ok' and step.coverage in ('enrich_coverage', 'enrich_coverage_early'):
                 error = checks.enrich_coverage(body or {}, store.games_on(d),
                                                require_spreads=step.coverage == 'enrich_coverage')

@@ -153,3 +153,9 @@ def test_enrich_fails_if_lock_never_frees():
     assert run('midday', http=http, store=store) == 1
     assert http.calls.count('/api/enrich?force=true') == 4    # first try + 3 lock retries
     assert store.status('enrich') == ['failed']
+
+
+def test_db_size_check_fails_run_when_near_limit():
+    store = FakeStore(newest_defense=NOW.isoformat(), db_size_bytes=450 * 1024 * 1024)
+    assert run(store=store) == 1
+    assert store.status('db_size') == ['failed']

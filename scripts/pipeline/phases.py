@@ -24,6 +24,7 @@ PHASES = {
         Step('kalshi_model_grade', 'kalshi', 'python', 'kalshi_model_grade.py', -1),
         Step('kalshi_maker_settle', 'kalshi', 'python', 'kalshi_maker_settle.py', -1),
         Step('defense_fresh', 'checks', 'check', 'defense_fresh', 0),
+        Step('db_size', 'checks', 'check', 'db_size', 0),
     ],
     'midday': [
         Step('props', S, 'http', '/api/props?refresh=true', 0, critical=True),

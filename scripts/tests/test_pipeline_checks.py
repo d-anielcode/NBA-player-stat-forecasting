@@ -71,3 +71,16 @@ def test_spread_check_uses_matched_games_not_raw_count():
     assert enrich_coverage({**base, 'espnSpreadsLoaded': 14, 'espnSpreadsMatched': 4}, 4) is None
     # older responses without the matched field still use the raw count
     assert enrich_coverage({**base, 'espnSpreadsLoaded': 4}, 4) is None
+
+
+def test_db_size_ok_below_warning_or_unknown():
+    from pipeline import checks
+    assert checks.db_size(None) is None
+    assert checks.db_size(0) is None
+    assert checks.db_size(312 * 1024 * 1024) is None
+
+
+def test_db_size_fails_near_free_tier_limit():
+    from pipeline import checks
+    msg = checks.db_size(440 * 1024 * 1024)
+    assert msg and '440 MB' in msg and '500 MB' in msg
