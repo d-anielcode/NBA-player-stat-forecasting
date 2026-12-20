@@ -6,6 +6,8 @@ PHASES = {
     'overnight': [
         Step('gamelogs', R, 'http', '/api/gamelogs?days=3', -1, critical=True),
         Step('grade', R, 'http', '/api/grade', -1, critical=True, readiness='logs_ready'),
+        # WNBA box scores come from ESPN (stats.nba.com times out from GitHub runners).
+        Step('gamelogs_wnba', R, 'http', '/api/gamelogs/wnba?days=3', -1, skip_if='wnba_offseason'),
         Step('grade_wnba', R, 'http', '/api/grade/wnba', -1, skip_if='wnba_offseason'),
         Step('feed_grade', R, 'http', '/api/feed/grade', -1),
         Step('results', R, 'http', '/api/results?force=true', -1, coverage='results_present'),
@@ -13,7 +15,6 @@ PHASES = {
         Step('perf_snapshot', R, 'http', '/api/performance-snapshot', -1),
         Step('props', S, 'http', '/api/props?refresh=true', 0, critical=True),
         Step('props_wnba', S, 'http', '/api/props/wnba?refresh=true', 0, skip_if='wnba_offseason'),
-        Step('wnba_stats', S, 'python', 'fetch_wnba_stats.py', 0, skip_if='wnba_offseason'),
         # sim_3pm runs on the user's PC (scripts/run_local_defense.py): its
         # stats.nba.com shot-chart calls time out from GitHub runners.
         Step('enrich', S, 'http', '/api/enrich?force=true', 0, critical=True, coverage='enrich_coverage_early'),

@@ -27,8 +27,17 @@ STEPS = [
     # 3PM shot-chart sim also needs stats.nba.com (times out from GitHub). Runs
     # ~8am ET, after overnight props exist, so midday/pretip enrich pick it up.
     ('3pm sim', ['sim_3pm.py']),
+    # WNBA team defense (also stats.nba.com). Only in WNBA season; see in_season().
+    ('wnba defense', ['fetch_wnba_stats.py', '--defense-only']),
     ('freshness check', ['check_data_freshness.py']),
 ]
+
+
+def in_season(label, today=None):
+    """WNBA steps run May-Oct only (same window as the pipeline's wnba_offseason check)."""
+    if not label.startswith('wnba'):
+        return True
+    return (today or datetime.now()).month in (5, 6, 7, 8, 9, 10)
 
 
 def main():
@@ -39,6 +48,8 @@ def main():
     with open(os.path.join(LOG_DIR, 'defense-refresh.log'), 'a', encoding='utf-8') as log:
         log.write(f'[{datetime.now():%Y-%m-%dT%H:%M:%S}] start ({sys.executable})\n')
         for label, (script, *args) in STEPS:
+            if not in_season(label):
+                continue
             log.write(f'[{datetime.now():%Y-%m-%dT%H:%M:%S}] {label}\n'); log.flush()
             rid = store.start(run_id, 'pc', 'defense:' + label.replace(' ', '_'),
                               datetime.now().date().isoformat(), source='pc') if store else None

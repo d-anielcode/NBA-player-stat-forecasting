@@ -34,14 +34,17 @@ export function isPreseasonEvent(event: EspnRecord): boolean {
   return Number((event.season as EspnRecord | undefined)?.type) === 1
 }
 
+export type EspnLeague = 'nba' | 'wnba'
+
 export async function fetchGameLogsFromESPN(
   targetDate: string,
+  league: EspnLeague = 'nba',
 ): Promise<{ rows: GameLogRow[]; games: number; total: number; boxScoreFailures?: number }> {
   const espnDate = targetDate.replace(/-/g, '') // YYYYMMDD
 
   // 1. Get completed games from ESPN scoreboard
   const sbRes = await fetch(
-    `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=${espnDate}`,
+    `https://site.api.espn.com/apis/site/v2/sports/basketball/${league}/scoreboard?dates=${espnDate}`,
     { cache: 'no-store' },
   )
   if (!sbRes.ok) throw new Error(`ESPN scoreboard ${sbRes.status} for ${targetDate}`)
@@ -74,7 +77,7 @@ export async function fetchGameLogsFromESPN(
     // 2. Fetch box score for this game (throttle to avoid ESPN rate limiting on multi-game days)
     await new Promise((r) => setTimeout(r, 200))
     const boxRes = await fetch(
-      `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=${eventId}`,
+      `https://site.api.espn.com/apis/site/v2/sports/basketball/${league}/summary?event=${eventId}`,
       { cache: 'no-store' },
     )
     if (!boxRes.ok) {

@@ -23,6 +23,9 @@ export const LEAGUE_PROP_CONFIGS: Record<'nba' | 'wnba', LeaguePropConfig> = {
   wnba: { league: 'wnba', fetchEvents: fetchTodaysWNBAEvents, propsTable: 'wnba_props', altsTable: 'wnba_prop_alts', historyTable: 'wnba_prop_history', snapshotUnscored: true },
 }
 
+/** Columns on the live props tables that the history tables don't have. */
+const LIVE_ONLY_COLUMNS = ['opening_line', 'prev_confidence_score', 'score_factors'] as const
+
 function allGamesStarted(props: Prop[]): boolean {
   const withTime = props.filter((p) => p.commence_time)
   if (withTime.length === 0) return false
@@ -59,7 +62,7 @@ async function fetchAndCacheFreshProps(cfg: LeaguePropConfig): Promise<Prop[]> {
 
   if (deduped.length > 0) {
     const dedupedWithAlts = deduplicatePropsWithAlts(deduped)
-    const mainProps = dedupedWithAlts.map(({ altLines: _alts, ...p }) => p)
+    const mainProps = dedupedWithAlts.map((p) => { const { altLines, ...rest } = p; void altLines; return rest })
     const now = new Date().toISOString()
 
     // NBA snapshots only enriched props; WNBA props are unscored, so snapshot all
@@ -74,7 +77,11 @@ async function fetchAndCacheFreshProps(cfg: LeaguePropConfig): Promise<Prop[]> {
         const gameDate = p.commence_time
           ? new Date(p.commence_time as string).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
           : fallbackDate
-        return { ...p, game_date: gameDate }
+        // Live-only columns aren't in the history tables; sending them made
+        // PostgREST reject every batch (WNBA history stayed empty in 2026).
+        const row: Record<string, unknown> = { ...p, game_date: gameDate }
+        for (const col of LIVE_ONLY_COLUMNS) delete row[col]
+        return row
       })
       const HBATCH = 500
       // Check every batch: this upsert failed silently for a whole WNBA season

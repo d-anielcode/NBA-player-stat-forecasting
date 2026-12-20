@@ -5,8 +5,8 @@ def names(phase):
 
 def test_overnight_order():
     assert names('overnight') == [
-        'gamelogs', 'grade', 'grade_wnba', 'feed_grade', 'results', 'seasonstats', 'perf_snapshot',
-        'props', 'props_wnba', 'wnba_stats', 'enrich', 'streak', 'parlay',
+        'gamelogs', 'grade', 'gamelogs_wnba', 'grade_wnba', 'feed_grade', 'results', 'seasonstats', 'perf_snapshot',
+        'props', 'props_wnba', 'enrich', 'streak', 'parlay',
         'kalshi_settle', 'kalshi_pocket_grade', 'kalshi_model_grade', 'kalshi_maker_settle', 'defense_fresh', 'db_size']
 
 def test_chains_and_dates():

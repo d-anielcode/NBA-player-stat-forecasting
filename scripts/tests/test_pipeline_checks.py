@@ -84,3 +84,19 @@ def test_db_size_fails_near_free_tier_limit():
     from pipeline import checks
     msg = checks.db_size(440 * 1024 * 1024)
     assert msg and '440 MB' in msg and '500 MB' in msg
+
+
+def test_wnba_season_is_calendar_year_from_may():
+    from datetime import date
+    from fetch_wnba_stats import wnba_season
+    assert wnba_season(date(2027, 4, 30)) == '2026'
+    assert wnba_season(date(2027, 5, 1)) == '2027'
+    assert wnba_season(date(2026, 10, 15)) == '2026'
+
+
+def test_local_wnba_defense_only_in_season():
+    from datetime import datetime
+    from run_local_defense import in_season
+    assert in_season('team defense + DVP', datetime(2027, 1, 5))
+    assert not in_season('wnba defense', datetime(2027, 1, 5))
+    assert in_season('wnba defense', datetime(2027, 6, 1))

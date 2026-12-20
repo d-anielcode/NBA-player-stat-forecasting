@@ -53,6 +53,13 @@ def build_team_abbr_map(rows):
 
 
 # ── I/O + entrypoint (kept out of import path so tests need no env/network) ──
+def wnba_season(today=None):
+    """WNBA seasons are calendar years (May-Oct). Before May, the latest season is last year's."""
+    from datetime import date
+    today = today or date.today()
+    return str(today.year if today.month >= 5 else today.year - 1)
+
+
 def main():
     import os, sys, time
     import requests
@@ -90,17 +97,21 @@ def main():
     from nba_api.stats.endpoints import leaguegamelog, leaguedashteamstats
     # nba_api's default STATS_HEADERS are used as-is (see fetch_nba_stats.py).
 
-    SEASON = '2026'
+    SEASON = wnba_season()
     LEAGUE = '10'
+    defense_only = '--defense-only' in sys.argv
 
-    print('[1/2] WNBA game logs...')
+    # Game logs are still fetched to map TEAM_ID -> abbreviation for the defense
+    # rows; with --defense-only they aren't written (ESPN /api/gamelogs/wnba owns them).
+    print(f'[1/2] WNBA game logs ({SEASON})...')
     gl_df = leaguegamelog.LeagueGameLog(
         league_id=LEAGUE, season=SEASON, season_type_all_star='Regular Season',
         player_or_team_abbreviation='P', timeout=30).get_data_frames()[0]
     gl_rows = gl_df.to_dict('records')
-    log_rows = [gamelog_row_to_log(r) for r in gl_rows]
-    upsert('wnba_player_game_logs', log_rows, 'player_name,game_date')
-    print(f'      {len(log_rows)} game-log rows')
+    if not defense_only:
+        log_rows = [gamelog_row_to_log(r) for r in gl_rows]
+        upsert('wnba_player_game_logs', log_rows, 'player_name,game_date')
+        print(f'      {len(log_rows)} game-log rows')
     abbr = build_team_abbr_map(gl_rows)
 
     print('[2/2] WNBA team defense...')
