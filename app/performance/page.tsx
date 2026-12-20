@@ -4,6 +4,9 @@
 
 import { supabase } from '@/lib/supabase'
 import { outOfSampleBuckets } from '@/lib/calibration'
+import { etYmd } from '@/lib/game-day'
+import { PageHero } from '@/components/layout/PageHero'
+import { StatTile } from '@/components/layout/StatTile'
 
 // Revalidate every 30 min — performance data only changes after nightly grading
 export const revalidate = 1800
@@ -42,13 +45,9 @@ interface GradedParlay {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function formatDate(dateStr: string): string {
-  const d = new Date(dateStr + 'T12:00:00')
-  const today     = new Date(); today.setHours(0, 0, 0, 0)
-  const yesterday = new Date(today); yesterday.setDate(yesterday.getDate() - 1)
-  const target    = new Date(dateStr + 'T00:00:00')
-  if (target.getTime() === today.getTime())     return 'Today'
-  if (target.getTime() === yesterday.getTime()) return 'Yesterday'
-  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+  if (dateStr === etYmd(new Date())) return 'Today'
+  if (dateStr === etYmd(new Date(Date.now() - 86_400_000))) return 'Yesterday'
+  return new Date(dateStr + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
 }
 
 function blankTierMap(): TierMap {
@@ -485,10 +484,10 @@ async function loadGradedParlays(): Promise<GradedParlay[]> {
 
 // ── UI helpers ─────────────────────────────────────────────────────────────────
 const TIER_COLORS = {
-  LOCK: { bar: 'bg-[#00D68F]',  text: 'text-[#00D68F]',  badge: 'bg-[#00D68F]/12 border-[#00D68F]/30 text-[#00D68F]',  glow: 'shadow-[0_0_12px_rgba(0,214,143,0.25)]' },
-  PLAY: { bar: 'bg-[#FFB800]', text: 'text-[#FFB800]', badge: 'bg-[#FFB800]/12 border-[#FFB800]/30 text-[#FFB800]', glow: 'shadow-[0_0_12px_rgba(255,184,0,0.2)]' },
-  LEAN: { bar: 'bg-[#3B82F6]', text: 'text-[#3B82F6]',  badge: 'bg-[#3B82F6]/12 border-[#3B82F6]/30 text-[#3B82F6]',     glow: 'shadow-[0_0_12px_rgba(59,130,246,0.2)]'  },
-  FADE: { bar: 'bg-red-500',    text: 'text-red-400',      badge: 'bg-red-500/12 border-red-500/30 text-red-400',           glow: '' },
+  LOCK: { bar: 'bg-[var(--color-lock)]',  text: 'text-[var(--color-lock)]',  badge: 'bg-[var(--color-lock)]/12 border-[var(--color-lock)]/30 text-[var(--color-lock)]',  glow: 'shadow-[0_0_12px_rgba(0,214,143,0.25)]' },
+  PLAY: { bar: 'bg-[var(--color-play)]', text: 'text-[var(--color-play)]', badge: 'bg-[var(--color-play)]/12 border-[var(--color-play)]/30 text-[var(--color-play)]', glow: 'shadow-[0_0_12px_rgba(255,184,0,0.2)]' },
+  LEAN: { bar: 'bg-[var(--color-lean)]', text: 'text-[var(--color-lean)]',  badge: 'bg-[var(--color-lean)]/12 border-[var(--color-lean)]/30 text-[var(--color-lean)]',     glow: 'shadow-[0_0_12px_rgba(59,130,246,0.2)]'  },
+  FADE: { bar: 'bg-[var(--color-fade)]',    text: 'text-[var(--color-fade)]',      badge: 'bg-[var(--color-fade)]/12 border-[var(--color-fade)]/30 text-[var(--color-fade)]',           glow: '' },
 }
 
 function HitBar({ rate, colorClass }: { rate: number; colorClass: string }) {
@@ -496,7 +495,7 @@ function HitBar({ rate, colorClass }: { rate: number; colorClass: string }) {
   return (
     <div className="flex items-center gap-3">
       <div className="flex-1 h-2 bg-white/[0.06] rounded-full overflow-hidden">
-        <div className={`h-full rounded-full ${colorClass}`} style={{ width: `${pct}%` }} />
+        <div className={`meter-fill origin-left h-full rounded-full ${colorClass}`} style={{ width: `${pct}%` }} />
       </div>
       <span className="text-sm font-black w-10 text-right tabular-nums">{pct}%</span>
     </div>
@@ -587,45 +586,54 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
   ] as const
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-10 flex flex-col gap-10">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 flex flex-col gap-8">
 
-      {/* Header */}
-      <div className="flex flex-col gap-2">
-        <h1 className="text-4xl font-black text-white tracking-tight">Model Performance</h1>
-        <p className="text-white/35 text-sm">
-          How many of Prizm&apos;s confidence picks actually hit — tracked daily.
-        </p>
-      </div>
-
-      {/* Tab nav */}
-      <div className="flex items-center gap-1 rounded-xl border border-white/[0.07] bg-white/[0.02] p-1 w-fit">
-        {tabs.map(({ key, label }) => (
-          <a
-            key={key}
-            href={`/performance${key === 'props' ? '' : `?tab=${key}`}`}
-            className={[
-              'px-4 py-2 rounded-lg text-sm font-semibold transition-colors',
-              tab === key
-                ? 'bg-white/[0.08] text-white'
-                : 'text-white/35 hover:text-white/60',
-            ].join(' ')}
-          >
-            {label}
-          </a>
-        ))}
-      </div>
+      <PageHero
+        eyebrow="Track record"
+        title="Performance"
+        accent="teal"
+        description="How Prizm's picks have actually done: every graded prop, the daily pick streak, and each parlay size."
+      >
+        {tab === 'props' && hasData && (() => {
+          const lock = totals!.LOCK, play = totals!.PLAY
+          const ph = (lock?.hits ?? 0) + (play?.hits ?? 0), pt = (lock?.total ?? 0) + (play?.total ?? 0)
+          const pct = (h: number, t: number) => (t > 0 ? Math.round((h / t) * 100) : null)
+          return (
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 max-w-xl">
+              <StatTile value={pct(ph, pt)} suffix="%" label="All picks" hint={`${ph.toLocaleString()}/${pt.toLocaleString()} hit`} tone="primary" />
+              <StatTile value={lock ? pct(lock.hits, lock.total) : null} suffix="%" label="LOCK" hint={lock ? `${lock.hits.toLocaleString()}/${lock.total.toLocaleString()}` : undefined} tone="lock" />
+              <StatTile value={play ? pct(play.hits, play.total) : null} suffix="%" label="PLAY" hint={play ? `${play.hits.toLocaleString()}/${play.total.toLocaleString()}` : undefined} tone="play" />
+            </div>
+          )
+        })()}
+        <nav aria-label="Performance views" className="inline-flex w-fit items-center gap-1 rounded-full border border-white/[0.08] bg-[#0F1117]/60 p-1">
+          {tabs.map(({ key, label }) => (
+            <a
+              key={key}
+              href={`/performance${key === 'props' ? '' : `?tab=${key}`}`}
+              aria-current={tab === key ? 'page' : undefined}
+              className={[
+                'px-4 py-1.5 rounded-full text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                tab === key ? 'bg-white/[0.12] text-white' : 'text-white/50 hover:text-white/80',
+              ].join(' ')}
+            >
+              {label}
+            </a>
+          ))}
+        </nav>
+      </PageHero>
 
       {/* ═══ PROP HISTORY TAB ═══ */}
       {tab === 'props' && (!hasData ? (
-        <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-16 flex flex-col items-center gap-4 text-center">
+        <div className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-16 flex flex-col items-center gap-4 text-center">
           <div className="w-14 h-14 rounded-2xl bg-white/[0.04] border border-white/[0.07] flex items-center justify-center">
-            <svg className="w-7 h-7 text-white/20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-7 h-7 text-white/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
             </svg>
           </div>
           <div>
             <p className="text-white/50 font-semibold">No graded results yet</p>
-            <p className="text-white/25 text-sm mt-1 max-w-sm">
+            <p className="text-white/45 text-sm mt-1 max-w-sm">
               Results appear automatically once today&apos;s games finish and game logs are fetched.
             </p>
           </div>
@@ -634,29 +642,23 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
         <>
           {/* ── All-time rolling stats ── */}
           <div className="flex flex-col gap-3">
-            <p className="text-[11px] text-white/35 uppercase tracking-widest">
-              All-time ({days} day{days !== 1 ? 's' : ''} tracked · {totals!.ALL.total} props graded)
-            </p>
+            <div className="flex items-baseline justify-between gap-3 flex-wrap">
+              <h2 className="text-lg font-bold text-white">All-time</h2>
+              <span className="text-xs text-white/45">{days} day{days !== 1 ? 's' : ''} tracked · {totals!.ALL.total.toLocaleString()} props graded · picks shown above</span>
+            </div>
             {(() => {
               // Lead with the picks (LOCK + PLAY); every-prop rates are context, not the record.
-              const lock = totals!.LOCK, play = totals!.PLAY
-              const picks = { hits: (lock?.hits ?? 0) + (play?.hits ?? 0), total: (lock?.total ?? 0) + (play?.total ?? 0) }
               const card = (key: string, title: string, t: { hits: number; total: number } | undefined, color: string | null, muted = false) =>
                 !t || t.total === 0 ? null : (
                   <div key={key} className={`rounded-2xl border border-white/[0.07] p-4 flex flex-col gap-1 ${muted ? 'bg-transparent' : 'bg-white/[0.02]'}`}>
                     <span className={`text-[10px] font-black uppercase tracking-wider ${muted ? 'text-white/35' : color ?? 'text-white/60'}`}>{title}</span>
                     <span className={`${muted ? 'text-xl text-white/50' : `text-3xl ${color ?? 'text-white'}`} font-black mt-1`}>{Math.round((t.hits / t.total) * 100)}%</span>
-                    <span className="text-xs text-white/25">{t.hits.toLocaleString()}/{t.total.toLocaleString()} hit</span>
+                    <span className="text-xs text-white/45">{t.hits.toLocaleString()}/{t.total.toLocaleString()} hit</span>
                   </div>
                 )
               return (
                 <>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    {card('picks', 'All picks (LOCK + PLAY)', picks, null)}
-                    {card('lock', 'LOCK', lock, TIER_COLORS.LOCK.text)}
-                    {card('play', 'PLAY', play, TIER_COLORS.PLAY.text)}
-                  </div>
-                  <p className="text-[11px] text-white/30 mt-1">Not picks — shown for context:</p>
+                  <p className="text-xs text-white/45">Not picks, shown for context:</p>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                     {card('fade', 'FADE (scored, not picked)', totals!.FADE, null, true)}
                     {card('lean', 'LEAN (retired tier)', totals!.LEAN, null, true)}
@@ -678,22 +680,22 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
             return (
               <div className="flex flex-col gap-4">
                 <div className="flex items-center justify-between">
-                  <p className="text-[11px] text-white/35 uppercase tracking-widest">OVER vs UNDER</p>
-                  <span className="text-[10px] text-white/20">{calibration!.sampleSize} graded props</span>
+                  <h2 className="text-lg font-bold text-white">OVER vs UNDER</h2>
+                  <span className="text-[10px] text-white/40">{calibration!.sampleSize.toLocaleString()} graded props</span>
                 </div>
 
                 {/* Direction cards */}
                 <div className="grid grid-cols-2 gap-3">
                   {([
-                    { dir: 'OVER',  d: over,  rate: overRate,  color: 'text-emerald-400', border: 'border-emerald-400/15', bg: 'bg-emerald-400/[0.03]' },
-                    { dir: 'UNDER', d: under, rate: underRate, color: 'text-red-400',     border: 'border-red-400/15',     bg: 'bg-red-400/[0.03]'     },
+                    { dir: 'OVER',  d: over,  rate: overRate,  color: 'text-blue-400',   border: 'border-blue-400/20',   bg: 'bg-blue-400/[0.04]'   },
+                    { dir: 'UNDER', d: under, rate: underRate, color: 'text-orange-400', border: 'border-orange-400/20', bg: 'bg-orange-400/[0.04]' },
                   ] as const).map(({ dir, d, rate, color, border, bg }) => (
                     <div key={dir} className={`rounded-2xl border ${border} ${bg} p-4 flex flex-col gap-1`}>
                       <span className={`text-[10px] font-black uppercase tracking-wider ${color}`}>{dir}</span>
-                      <span className={`text-3xl font-black mt-1 ${rate != null && rate >= 0.55 ? 'text-emerald-400' : rate != null && rate >= 0.45 ? 'text-[#FFB800]' : 'text-red-400'}`}>
+                      <span className={`text-3xl font-black mt-1 ${rate != null && rate >= 0.55 ? 'text-[var(--color-lock)]' : rate != null && rate >= 0.45 ? 'text-[var(--color-play)]' : 'text-[var(--color-fade)]'}`}>
                         {rate != null ? `${Math.round(rate * 100)}%` : '—'}
                       </span>
-                      <span className="text-xs text-white/25">{d.hits}/{d.total} hit</span>
+                      <span className="text-xs text-white/45">{d.hits.toLocaleString()}/{d.total.toLocaleString()} hit</span>
                     </div>
                   ))}
                 </div>
@@ -708,12 +710,12 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                 )}
 
                 {/* By label: OVER vs UNDER hit rate */}
-                <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] overflow-hidden">
+                <div className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 overflow-hidden">
                   <div className="px-4 py-3 border-b border-white/[0.05] flex items-center justify-between">
                     <span className="text-xs text-white/40 font-semibold">Hit Rate by Label</span>
-                    <div className="flex items-center gap-4 text-[10px] text-white/25">
-                      <span className="text-emerald-400">■ OVER</span>
-                      <span className="text-red-400">■ UNDER</span>
+                    <div className="flex items-center gap-4 text-[10px] text-white/45">
+                      <span className="text-blue-400">■ OVER</span>
+                      <span className="text-orange-400">■ UNDER</span>
                     </div>
                   </div>
                   <div className="divide-y divide-white/[0.04]">
@@ -731,13 +733,13 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                             {([['OVER', oRate, d.over] , ['UNDER', uRate, d.under]] as [string, number | null, {hits:number;total:number}][]).map(([dir, rate, split]) => (
                               <div key={dir} className="flex items-center gap-2">
                                 <div className="flex-1 h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
-                                  <div className={`h-full rounded-full ${dir === 'OVER' ? 'bg-emerald-500' : 'bg-red-500'}`}
+                                  <div className={`meter-fill origin-left h-full rounded-full ${dir === 'OVER' ? 'bg-blue-400' : 'bg-orange-400'}`}
                                     style={{ width: rate != null ? `${Math.round(rate * 100)}%` : '0%' }} />
                                 </div>
                                 <span className="text-xs tabular-nums text-white/40 w-10 text-right">
                                   {rate != null ? `${Math.round(rate * 100)}%` : '—'}
                                 </span>
-                                <span className="text-[10px] text-white/20 w-12 text-right">{split.hits}/{split.total}</span>
+                                <span className="text-[10px] text-white/40 w-12 text-right">{split.hits}/{split.total}</span>
                               </div>
                             ))}
                           </div>
@@ -748,7 +750,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                 </div>
 
                 {/* Stat type hit rates */}
-                <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] overflow-hidden">
+                <div className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 overflow-hidden">
                   <div className="px-4 py-3 border-b border-white/[0.05]">
                     <span className="text-xs text-white/40 font-semibold">Hit Rate by Stat Type</span>
                   </div>
@@ -763,11 +765,11 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                           <div key={stat} className="px-4 py-2.5 flex items-center gap-3">
                             <span className="text-xs text-white/50 w-10 shrink-0">{STAT_SHORT[stat] ?? stat}</span>
                             <div className="flex-1 h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
-                              <div className={`h-full rounded-full ${pct >= 60 ? 'bg-emerald-500' : pct >= 50 ? 'bg-[#FFB800]' : 'bg-red-500'}`}
+                              <div className={`meter-fill origin-left h-full rounded-full ${pct >= 60 ? 'bg-[var(--color-lock)]' : pct >= 50 ? 'bg-[var(--color-play)]' : 'bg-white/30'}`}
                                 style={{ width: `${pct}%` }} />
                             </div>
                             <span className="text-xs font-bold tabular-nums text-white/50 w-10 text-right">{pct}%</span>
-                            <span className="text-[10px] text-white/20 w-14 text-right">{d.hits}/{d.total}</span>
+                            <span className="text-[10px] text-white/40 w-14 text-right">{d.hits}/{d.total}</span>
                           </div>
                         )
                       })}
@@ -785,8 +787,8 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
               <div className="flex flex-col gap-4">
                 <div className="flex items-center justify-between">
                   <div className="flex flex-col gap-0.5">
-                    <p className="text-[11px] text-white/35 uppercase tracking-widest">Score Calibration</p>
-                    <p className="text-[10px] text-white/20">Does score 70 actually mean 70% hit rate?</p>
+                    <h2 className="text-lg font-bold text-white">Score Calibration</h2>
+                    <p className="text-[10px] text-white/40">Does score 70 actually mean 70% hit rate?</p>
                     <p className="text-[10px] text-white/30">
                       {calibration!.calibAfter
                         ? `Props graded after ${calibration!.calibAfter} only (${calibration!.calibSample ?? 0}), which the calibration wasn't fitted on.`
@@ -794,8 +796,8 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                     </p>
                   </div>
                 </div>
-                <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] overflow-hidden">
-                  <div className="px-4 py-3 border-b border-white/[0.05] grid grid-cols-4 text-[10px] text-white/25 font-semibold uppercase tracking-wider">
+                <div className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 overflow-hidden">
+                  <div className="px-4 py-3 border-b border-white/[0.05] grid grid-cols-4 text-[10px] text-white/45 font-semibold uppercase tracking-wider">
                     <span>Score</span>
                     <span className="text-center">Expected</span>
                     <span className="text-center">Actual</span>
@@ -806,8 +808,8 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                       const expected = Math.round((b.min + b.max) / 2)
                       const actual   = Math.round((b.hits / b.total) * 100)
                       const delta    = actual - expected
-                      const deltaColor = Math.abs(delta) <= 5 ? 'text-emerald-400'
-                        : Math.abs(delta) <= 12 ? 'text-[#FFB800]' : 'text-red-400'
+                      const deltaColor = Math.abs(delta) <= 5 ? 'text-[var(--color-lock)]'
+                        : Math.abs(delta) <= 12 ? 'text-[var(--color-play)]' : 'text-[var(--color-fade)]'
                       return (
                         <div key={b.label} className="px-4 py-2.5 grid grid-cols-4 items-center">
                           <span className="text-xs text-white/60 font-semibold">{b.label}</span>
@@ -820,13 +822,13 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                               </span>
                             )}
                           </div>
-                          <span className="text-right text-[10px] text-white/20">{b.total} props</span>
+                          <span className="text-right text-[10px] text-white/40">{b.total} props</span>
                         </div>
                       )
                     })}
                   </div>
                 </div>
-                <p className="text-[10px] text-white/20 leading-relaxed">
+                <p className="text-[10px] text-white/40 leading-relaxed">
                   The small number is actual minus expected. Green: within 5 points. Yellow: off by 6–12.
                   Red: off by more than 12, so scores in that range overstate or understate the real odds.
                   {calibration!.buckets.length > filledBuckets.length &&
@@ -838,7 +840,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
 
           {/* ── Per-day breakdown (last 5 game days) ── */}
           <div className="flex flex-col gap-4">
-            <p className="text-[11px] text-white/35 uppercase tracking-widest">Daily Breakdown</p>
+            <h2 className="text-lg font-bold text-white">Daily Breakdown</h2>
 
             {[...dailyBreakdown.entries()].map(([date, dayTotals]) => {
               const dayAll = dayTotals.ALL
@@ -847,7 +849,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                 : null
 
               return (
-                <div key={date} className="rounded-2xl border border-white/[0.07] bg-white/[0.02] overflow-hidden">
+                <div key={date} className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 overflow-hidden">
                   <div className="h-px w-full bg-gradient-to-r from-transparent via-[#6C5CE7]/30 to-transparent" />
                   <div className="p-5 flex flex-col gap-4">
                     <div className="flex items-center justify-between">
@@ -855,10 +857,10 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                       {overallPct !== null && (
                         <div className="flex items-center gap-2">
                           <span className="text-[11px] text-white/30">Overall</span>
-                          <span className={`text-sm font-black ${overallPct >= 65 ? 'text-emerald-400' : overallPct >= 55 ? 'text-[#FFB800]' : 'text-red-400'}`}>
+                          <span className={`text-sm font-black ${overallPct >= 65 ? 'text-[var(--color-lock)]' : overallPct >= 55 ? 'text-[var(--color-play)]' : 'text-[var(--color-fade)]'}`}>
                             {overallPct}%
                           </span>
-                          <span className="text-xs text-white/25">
+                          <span className="text-xs text-white/45">
                             {dayAll.hits}/{dayAll.total}
                           </span>
                         </div>
@@ -878,7 +880,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                             <div className="flex-1">
                               <HitBar rate={row.hits / row.total} colorClass={c.bar} />
                             </div>
-                            <span className="text-xs text-white/25 shrink-0 w-14 text-right tabular-nums">
+                            <span className="text-xs text-white/45 shrink-0 w-14 text-right tabular-nums">
                               {row.hits}/{row.total}
                             </span>
                           </div>
@@ -898,50 +900,37 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
         const { currentStreak, longestStreak, totalDays, hitRate, currentStreakPicks, allHistory } = streakData
         const STAT_SHORT: Record<string, string> = { points: 'PTS', rebounds: 'REB', assists: 'AST', steals: 'STL', blocks: 'BLK', three_pointers: '3PM', pra: 'PRA' }
 
-        // Build 10-bar tracker: hits fill from the RIGHT, today's pending sits
-        // just after the last hit, empty bars fill the LEFT.
+        // Last-10 tracker: newest on the right, today's pick (pending) last.
+        // Voids are skipped so the row only shows decided days and today.
         const TOTAL = 10
-        const todayEntry = allHistory[0]
-        const todayState: 'pending' | 'hit' | 'empty' =
-          todayEntry?.isPending ? 'pending'
-          : todayEntry?.result === 'hit' ? 'hit'
-          : 'empty'
-
-        let streakHits = 0
-        for (const e of allHistory) {
-          if (e.isPending) continue
-          if (e.result !== 'hit') break
-          streakHits++
-          if (streakHits >= TOTAL) break
-        }
-
-        const hasToday = todayState !== 'empty' ? 1 : 0
-        const filledCount = Math.min(streakHits + hasToday, TOTAL)
-        const emptyCount  = TOTAL - filledCount
-
-        const bubbles: Array<'hit' | 'miss' | 'pending' | 'empty'> = []
-        for (let i = 0; i < Math.min(streakHits, TOTAL - hasToday); i++) bubbles.push('hit')
-        if (hasToday) bubbles.push(todayState)
-        for (let i = 0; i < emptyCount; i++) bubbles.push('empty')
+        const recent = allHistory
+          .filter((e) => e.isPending || e.result === 'hit' || e.result === 'miss')
+          .slice(0, TOTAL)
+          .reverse()
+          .map((e): 'hit' | 'miss' | 'pending' => (e.isPending ? 'pending' : e.result === 'hit' ? 'hit' : 'miss'))
+        const bubbles: Array<'hit' | 'miss' | 'pending' | 'empty'> = [
+          ...Array<'empty'>(TOTAL - recent.length).fill('empty'),
+          ...recent,
+        ]
 
         return (
           <div className="flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <div className="flex flex-col gap-0.5">
-                <p className="text-[11px] text-white/35 uppercase tracking-widest">Daily Streak</p>
+                <h2 className="text-lg font-bold text-white">Daily Streak</h2>
               </div>
-              <span className="text-[10px] text-white/20">{totalDays} day{totalDays !== 1 ? 's' : ''} tracked</span>
+              <span className="text-[10px] text-white/40">{totalDays} day{totalDays !== 1 ? 's' : ''} tracked</span>
             </div>
 
             {/* Stat cards */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {[
-                { label: 'Current Streak', value: currentStreak > 0 ? `${currentStreak}` : '0', color: currentStreak >= 3 ? 'text-emerald-400' : currentStreak > 0 ? 'text-[#FFB800]' : 'text-white/50', glow: currentStreak >= 3 ? 'shadow-[0_0_12px_rgba(16,185,129,0.2)]' : '' },
+                { label: 'Current Streak', value: currentStreak > 0 ? `${currentStreak}` : '0', color: currentStreak >= 3 ? 'text-[var(--color-lock)]' : currentStreak > 0 ? 'text-[var(--color-play)]' : 'text-white/50', glow: currentStreak >= 3 ? 'shadow-[0_0_12px_rgba(0,214,143,0.2)]' : '' },
                 { label: 'Longest Streak', value: `${longestStreak}`, color: 'text-[#6C5CE7]', glow: longestStreak >= 3 ? 'shadow-[0_0_12px_rgba(108,92,231,0.2)]' : '' },
-                { label: 'Hit Rate', value: hitRate !== null ? `${Math.round(hitRate * 100)}%` : '—', color: hitRate !== null && hitRate >= 0.6 ? 'text-emerald-400' : hitRate !== null ? 'text-[#FFB800]' : 'text-white/50', glow: '' },
+                { label: 'Hit Rate', value: hitRate !== null ? `${Math.round(hitRate * 100)}%` : '—', color: hitRate !== null && hitRate >= 0.6 ? 'text-[var(--color-lock)]' : hitRate !== null ? 'text-[var(--color-play)]' : 'text-white/50', glow: '' },
                 { label: 'Days Tracked', value: `${totalDays}`, color: 'text-white/70', glow: '' },
               ].map(({ label, value, color, glow }) => (
-                <div key={label} className={`rounded-2xl border border-white/[0.07] bg-white/[0.02] p-4 flex flex-col gap-1 ${glow}`}>
+                <div key={label} className={`rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-4 flex flex-col gap-1 ${glow}`}>
                   <span className="text-[10px] font-black uppercase tracking-wider text-white/30">{label}</span>
                   <span className={`text-3xl font-black mt-1 ${color}`}>{value}</span>
                 </div>
@@ -949,19 +938,19 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
             </div>
 
             {/* 10-bubble tracker */}
-            <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-5 flex flex-col gap-3">
+            <div className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-5 flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs text-white/30 font-semibold">Streak Progress</span>
-                <span className="text-[10px] text-white/20">last 10 days · 1 pick each</span>
+                <span className="text-[10px] text-white/40">last 10 days · 1 pick each</span>
               </div>
               <div className="flex items-center gap-2">
                 {bubbles.map((state, i) => (
                   <div
                     key={i}
                     className={`flex-1 h-4 rounded-full transition-all ${
-                      state === 'hit'     ? 'bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.5)]'
-                      : state === 'miss' ? 'bg-red-400'
-                      : state === 'pending' ? 'bg-orange-400 animate-pulse'
+                      state === 'hit'     ? 'bg-[var(--color-lock)] shadow-[0_0_8px_rgba(0,214,143,0.5)]'
+                      : state === 'miss' ? 'bg-[var(--color-fade)]'
+                      : state === 'pending' ? 'bg-[var(--color-play)] animate-pulse'
                       : 'bg-white/[0.08]'
                     }`}
                   />
@@ -969,9 +958,9 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
               </div>
               <div className="flex items-center gap-4 flex-wrap">
                 {[
-                  { color: 'bg-emerald-400', label: 'Hit' },
-                  { color: 'bg-red-400',     label: 'Miss' },
-                  { color: 'bg-orange-400 animate-pulse', label: 'Pending' },
+                  { color: 'bg-[var(--color-lock)]', label: 'Hit' },
+                  { color: 'bg-[var(--color-fade)]',     label: 'Miss' },
+                  { color: 'bg-[var(--color-play)] animate-pulse', label: 'Pending' },
                   { color: 'bg-white/[0.08]', label: 'Empty' },
                 ].map(({ color, label }) => (
                   <div key={label} className="flex items-center gap-1.5">
@@ -985,14 +974,14 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
             {/* Current streak picks */}
             {currentStreakPicks.length > 0 && (
               <div className="flex flex-col gap-2">
-                <p className="text-[11px] text-white/25 uppercase tracking-widest">
+                <h3 className="text-sm font-semibold text-white/75">
                   {currentStreak > 0 ? `Current Streak · ${currentStreak} day${currentStreak !== 1 ? 's' : ''}` : 'Today\'s Pick'}
-                </p>
+                </h3>
                 {currentStreakPicks.map((entry) => (
-                  <div key={entry.id} className={`rounded-2xl border overflow-hidden ${entry.isPending ? 'border-orange-400/20 bg-orange-400/[0.03]' : 'border-emerald-400/20 bg-emerald-400/[0.03]'}`}>
+                  <div key={entry.id} className={`rounded-2xl border overflow-hidden ${entry.isPending ? 'border-orange-400/20 bg-orange-400/[0.03]' : 'border-[var(--color-lock)]/20 bg-[var(--color-lock)]/[0.03]'}`}>
                     <div className="px-4 py-2.5 flex items-center justify-between border-b border-white/[0.05]">
                       <span className="text-xs text-white/50 font-semibold">{formatDate(entry.game_date)}</span>
-                      <span className={`text-[10px] font-black uppercase ${entry.isPending ? 'text-orange-400' : 'text-emerald-400'}`}>
+                      <span className={`text-[10px] font-black uppercase ${entry.isPending ? 'text-orange-400' : 'text-[var(--color-lock)]'}`}>
                         {entry.isPending ? '⏳ Pending' : '✓ Hit'}
                       </span>
                     </div>
@@ -1000,7 +989,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                       {entry.legs.map((leg, i) => (
                         <div key={i} className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
-                            <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${leg.hit === null ? 'bg-orange-400 animate-pulse' : leg.hit ? 'bg-emerald-400' : 'bg-red-400'}`} />
+                            <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${leg.hit === null ? 'bg-orange-400 animate-pulse' : leg.hit ? 'bg-[var(--color-lock)]' : 'bg-[var(--color-fade)]'}`} />
                             <span className="text-sm text-white/70 font-medium truncate">{leg.player_name}</span>
                             <span className="text-xs text-white/35 shrink-0">
                               {leg.direction === 'over' ? 'O' : 'U'}{leg.line} {STAT_SHORT[leg.stat_type] ?? leg.stat_type}
@@ -1010,7 +999,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                             {leg.actual !== null && (
                               <span className="text-xs font-mono text-white/30">actual: {leg.actual}</span>
                             )}
-                            <span className={`text-xs font-bold ${leg.hit === null ? 'text-orange-400' : leg.hit ? 'text-emerald-400' : 'text-red-400'}`}>
+                            <span className={`text-xs font-bold ${leg.hit === null ? 'text-orange-400' : leg.hit ? 'text-[var(--color-lock)]' : 'text-[var(--color-fade)]'}`}>
                               {leg.hit === null ? '—' : leg.hit ? '✓' : '✗'}
                             </span>
                           </div>
@@ -1025,14 +1014,14 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
             {/* Full history */}
             {allHistory.length > 0 && (
               <div className="flex flex-col gap-2">
-                <p className="text-[11px] text-white/25 uppercase tracking-widest">Full History</p>
+                <h3 className="text-sm font-semibold text-white/75">Full History</h3>
                 {allHistory.map((entry) => {
-                  const statusColor = entry.isPending ? 'text-orange-400' : entry.result === 'hit' ? 'text-emerald-400' : entry.result === 'miss' ? 'text-red-400' : 'text-white/25'
+                  const statusColor = entry.isPending ? 'text-orange-400' : entry.result === 'hit' ? 'text-[var(--color-lock)]' : entry.result === 'miss' ? 'text-[var(--color-fade)]' : 'text-white/45'
                   const statusText  = entry.isPending ? 'PENDING' : entry.result === 'hit' ? 'HIT' : entry.result === 'miss' ? 'MISS' : 'VOID'
-                  const dotColor    = entry.isPending ? 'bg-orange-400 animate-pulse' : entry.result === 'hit' ? 'bg-emerald-400' : entry.result === 'miss' ? 'bg-red-400' : 'bg-white/20'
+                  const dotColor    = entry.isPending ? 'bg-orange-400 animate-pulse' : entry.result === 'hit' ? 'bg-[var(--color-lock)]' : entry.result === 'miss' ? 'bg-[var(--color-fade)]' : 'bg-white/20'
 
                   return (
-                    <details key={entry.id} className="group rounded-2xl border border-white/[0.07] bg-white/[0.02] overflow-hidden">
+                    <details key={entry.id} className="group rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 overflow-hidden">
                       <summary className="flex items-center justify-between gap-3 px-4 py-3 cursor-pointer select-none hover:bg-white/[0.02] transition-colors list-none">
                         <div className="flex items-center gap-3 min-w-0">
                           <div className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`} />
@@ -1041,7 +1030,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                           </span>
                         </div>
                         <div className="flex items-center gap-3 shrink-0">
-                          <span className="text-xs text-white/25">{formatDate(entry.game_date)}</span>
+                          <span className="text-xs text-white/45">{formatDate(entry.game_date)}</span>
                           <span className={`text-xs font-black ${statusColor}`}>{statusText}</span>
                         </div>
                       </summary>
@@ -1050,7 +1039,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                           <div key={i} className="flex items-center justify-between gap-2 py-0.5">
                             <div className="flex items-center gap-2 min-w-0">
                               <span className="text-xs text-white/50 truncate">{leg.player_name}</span>
-                              <span className="text-xs text-white/25 shrink-0">
+                              <span className="text-xs text-white/45 shrink-0">
                                 {leg.direction === 'over' ? 'O' : 'U'}{leg.line} {STAT_SHORT[leg.stat_type] ?? leg.stat_type}
                               </span>
                             </div>
@@ -1058,7 +1047,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                               {leg.actual !== null && (
                                 <span className="text-xs font-mono text-white/30">actual: {leg.actual}</span>
                               )}
-                              <span className={`text-xs font-bold ${leg.hit === null ? 'text-white/20' : leg.hit ? 'text-emerald-400' : 'text-red-400'}`}>
+                              <span className={`text-xs font-bold ${leg.hit === null ? 'text-white/40' : leg.hit ? 'text-[var(--color-lock)]' : 'text-[var(--color-fade)]'}`}>
                                 {leg.hit === null ? (entry.isPending ? '—' : 'VOID') : leg.hit ? '✓' : '✗'}
                               </span>
                             </div>
@@ -1073,7 +1062,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
 
             {totalDays === 0 && (
               <div className="rounded-2xl border border-white/[0.06] bg-white/[0.01] p-8 text-center">
-                <p className="text-sm text-white/25">No streak data yet — picks appear after games are scheduled</p>
+                <p className="text-sm text-white/45">No streak data yet — picks appear after games are scheduled</p>
               </div>
             )}
           </div>
@@ -1082,10 +1071,10 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
 
       {/* ═══ PARLAYS TAB ═══ */}
       {tab === 'parlays' && ([
-        { label: '2-leg',  sublabel: 'Safe stats · 24+ min · ~41% hit rate',           parlays: valueParlays,   accent: 'text-emerald-400', dot: 'bg-emerald-400', minHitPct: 35 },
-        { label: '3-leg',      sublabel: 'Best ROI tier · ~19% hit rate · ~4x payout',   parlays: comboParlays,   accent: 'text-cyan-400',    dot: 'bg-cyan-400',    minHitPct: 15 },
-        { label: '4-leg', sublabel: '24+ min avg · ~16% hit rate · ~6x payout',    parlays: premiumParlays, accent: 'text-[#FFB800]',   dot: 'bg-[#FFB800]',   minHitPct: 12 },
-        { label: '5-leg',     sublabel: '24+ min avg · ~8% hit rate · ~11x payout',    parlays: jackpotParlays, accent: 'text-[#6C5CE7]', dot: 'bg-[#6C5CE7]', minHitPct: 5 },
+        { label: '2-leg', sublabel: 'The two strongest picks of the day', parlays: valueParlays,   accent: 'text-[var(--color-lock)]', dot: 'bg-[var(--color-lock)]', minHitPct: 35 },
+        { label: '3-leg', sublabel: 'Three picks, about 4x payout',      parlays: comboParlays,   accent: 'text-cyan-400',            dot: 'bg-cyan-400',            minHitPct: 15 },
+        { label: '4-leg', sublabel: 'Four picks, about 6x payout',       parlays: premiumParlays, accent: 'text-[var(--color-play)]', dot: 'bg-[var(--color-play)]', minHitPct: 12 },
+        { label: '5-leg', sublabel: 'Five picks, about 11x payout',      parlays: jackpotParlays, accent: 'text-[#A29BFE]',           dot: 'bg-[#A29BFE]',           minHitPct: 5 },
       ] as const).map(({ label, sublabel, parlays, accent, dot, minHitPct }) => {
         const settled   = parlays.filter((p) => p.hit !== null)
         const hits      = settled.filter((p) => p.hit === true)
@@ -1099,15 +1088,15 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
           <div key={label} className="flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <div className="flex flex-col gap-0.5">
-                <p className="text-[11px] text-white/35 uppercase tracking-widest">{label}</p>
-                <p className="text-[10px] text-white/20">{sublabel}</p>
+                <h2 className="text-lg font-bold text-white">{label}</h2>
+                <p className="text-[10px] text-white/40">{sublabel}</p>
               </div>
-              <span className="text-[10px] text-white/20">{parlays.length} parlay{parlays.length !== 1 ? 's' : ''} · last 30 days</span>
+              <span className="text-[10px] text-white/40">{parlays.length} parlay{parlays.length !== 1 ? 's' : ''} · last 30 days</span>
             </div>
 
             {parlays.length === 0 ? (
               <div className="rounded-2xl border border-white/[0.06] bg-white/[0.01] p-8 text-center">
-                <p className="text-sm text-white/25">No {label.toLowerCase()} tracked yet</p>
+                <p className="text-sm text-white/45">No {label.toLowerCase()} tracked yet</p>
               </div>
             ) : (
               <>
@@ -1115,21 +1104,21 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                   {[
                     { stat: 'Parlay Hit Rate', value: parlayPct !== null ? `${parlayPct}%` : '—', sub: `${hits.length}/${settled.length} settled`, color: parlayPct !== null && parlayPct >= minHitPct ? accent : 'text-white' },
                     { stat: 'Leg Hit Rate',    value: legPct    !== null ? `${legPct}%`    : '—', sub: `${legHits.length}/${allLegs.length} legs`,   color: legPct    !== null && legPct    >= 60       ? accent : 'text-white' },
-                    { stat: 'Pending',         value: String(parlays.filter((p) => p.is_pending).length), sub: 'awaiting results', color: 'text-[#FFB800]' },
+                    { stat: 'Pending',         value: String(parlays.filter((p) => p.is_pending).length), sub: 'awaiting results', color: 'text-[var(--color-play)]' },
                   ].map(({ stat, value, sub, color }) => (
-                    <div key={stat} className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-4 flex flex-col gap-1">
+                    <div key={stat} className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-4 flex flex-col gap-1">
                       <span className="text-[10px] font-black uppercase tracking-wider text-white/30">{stat}</span>
                       <span className={`text-2xl font-black mt-1 ${color}`}>{value}</span>
-                      <span className="text-xs text-white/25">{sub}</span>
+                      <span className="text-xs text-white/45">{sub}</span>
                     </div>
                   ))}
                 </div>
 
                 <div className="flex flex-col gap-2">
                   {parlays.map((parlay) => {
-                    const statusColor = parlay.is_pending ? 'text-[#FFB800]'
-                      : parlay.hit === null ? 'text-white/25'
-                      : parlay.hit ? 'text-emerald-400' : 'text-red-400'
+                    const statusColor = parlay.is_pending ? 'text-[var(--color-play)]'
+                      : parlay.hit === null ? 'text-white/45'
+                      : parlay.hit ? 'text-[var(--color-lock)]' : 'text-[var(--color-fade)]'
                     const statusText  = parlay.is_pending ? 'PENDING'
                       : parlay.hit === null ? 'VOID'
                       : parlay.hit ? `HIT ~${parlay.est_multiplier}×` : 'MISS'
@@ -1137,19 +1126,18 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                     const hitCount    = settledLegs.filter((l) => l.hit).length
 
                     return (
-                      <details key={parlay.id} className="group rounded-2xl border border-white/[0.07] bg-white/[0.02] overflow-hidden">
+                      <details key={parlay.id} className="group rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 overflow-hidden">
                         <summary className="flex items-center justify-between gap-3 px-4 py-3 cursor-pointer select-none hover:bg-white/[0.02] transition-colors list-none">
                           <div className="flex items-center gap-3 min-w-0">
                             <div className={`w-2 h-2 rounded-full shrink-0 ${
                               parlay.is_pending ? `${dot} animate-pulse`
                               : parlay.hit === null ? 'bg-white/20'
-                              : parlay.hit ? 'bg-emerald-400' : 'bg-red-400'
+                              : parlay.hit ? 'bg-[var(--color-lock)]' : 'bg-[var(--color-fade)]'
                             }`} />
-                            <span className="text-sm font-semibold text-white/70 truncate">{parlay.title}</span>
+                            <span className="text-sm font-semibold text-white/80 truncate">{formatDate(parlay.game_date)}</span>
                             {parlay.pass === 2 && (
                               <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full border text-amber-400 bg-amber-400/10 border-amber-400/25 shrink-0">UPDATED</span>
                             )}
-                            <span className="text-xs text-white/25 shrink-0">{parlay.game_date}</span>
                           </div>
                           <div className="flex items-center gap-3 shrink-0">
                             {!parlay.is_pending && settledLegs.length > 0 && (
@@ -1164,16 +1152,16 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                             <div key={i} className="flex items-center justify-between gap-2 py-1">
                               <div className="flex items-center gap-2 min-w-0">
                                 <span className="text-xs text-white/50 truncate">{leg.player_name}</span>
-                                <span className="text-xs text-white/25 shrink-0">
+                                <span className="text-xs text-white/45 shrink-0">
                                   {leg.direction === 'over' ? 'O' : 'U'}{leg.line} {STAT_SHORT[leg.stat_type] ?? leg.stat_type}
                                 </span>
-                                <span className="text-[10px] text-white/20 shrink-0">{leg.l10_hits}/{leg.l10_total} L{leg.l10_total}</span>
+                                <span className="text-[10px] text-white/40 shrink-0">{leg.l10_hits}/{leg.l10_total} L{leg.l10_total}</span>
                               </div>
                               <div className="flex items-center gap-2 shrink-0">
                                 {leg.actual !== null && (
                                   <span className="text-xs font-mono text-white/30">actual: {leg.actual}</span>
                                 )}
-                                <span className={`text-xs font-bold ${leg.hit === null ? 'text-white/20' : leg.hit ? 'text-emerald-400' : 'text-red-400'}`}>
+                                <span className={`text-xs font-bold ${leg.hit === null ? 'text-white/40' : leg.hit ? 'text-[var(--color-lock)]' : 'text-[var(--color-fade)]'}`}>
                                   {leg.hit === null ? (parlay.is_pending ? '—' : 'VOID') : leg.hit ? '✓' : '✗'}
                                 </span>
                               </div>
@@ -1184,13 +1172,13 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                           {parlay.pass === 2 && parlay.original_legs && parlay.original_legs.length > 0 && (
                             <div className="mt-3 pt-3 border-t border-white/[0.05]">
                               <div className="flex items-center gap-2 mb-2 flex-wrap">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-white/25">Original Morning Pick</span>
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-white/45">Original Morning Pick</span>
                                 {parlay.change_summary && (
                                   <span className="text-[10px] text-amber-400/60 italic">{parlay.change_summary}</span>
                                 )}
                                 <span className={`text-[10px] font-bold ml-auto ${
-                                  parlay.original_hit === null ? 'text-white/20'
-                                  : parlay.original_hit ? 'text-emerald-400/60' : 'text-red-400/60'
+                                  parlay.original_hit === null ? 'text-white/40'
+                                  : parlay.original_hit ? 'text-[var(--color-lock)]/60' : 'text-[var(--color-fade)]/60'
                                 }`}>
                                   {parlay.original_hit === null ? 'VOID' : parlay.original_hit ? 'WOULD HAVE HIT' : 'WOULD HAVE MISSED'}
                                 </span>
@@ -1199,15 +1187,15 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                                 <div key={i} className="flex items-center justify-between gap-2 py-0.5 opacity-50">
                                   <div className="flex items-center gap-2 min-w-0">
                                     <span className="text-[11px] text-white/40 truncate line-through">{leg.player_name}</span>
-                                    <span className="text-[11px] text-white/20 shrink-0">
+                                    <span className="text-[11px] text-white/40 shrink-0">
                                       {leg.direction === 'over' ? 'O' : 'U'}{leg.line} {STAT_SHORT[leg.stat_type] ?? leg.stat_type}
                                     </span>
                                   </div>
                                   <div className="flex items-center gap-2 shrink-0">
                                     {leg.actual !== null && (
-                                      <span className="text-[11px] font-mono text-white/20">actual: {leg.actual}</span>
+                                      <span className="text-[11px] font-mono text-white/40">actual: {leg.actual}</span>
                                     )}
-                                    <span className={`text-[11px] font-bold ${leg.hit === null ? 'text-white/15' : leg.hit ? 'text-emerald-400/50' : 'text-red-400/50'}`}>
+                                    <span className={`text-[11px] font-bold ${leg.hit === null ? 'text-white/15' : leg.hit ? 'text-[var(--color-lock)]/50' : 'text-[var(--color-fade)]/50'}`}>
                                       {leg.hit === null ? 'VOID' : leg.hit ? '\u2713' : '\u2717'}
                                     </span>
                                   </div>
