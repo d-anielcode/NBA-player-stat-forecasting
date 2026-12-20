@@ -81,6 +81,18 @@ class Store:
         row = self._first('team_defense_stats', 'fetched_at', 'order=fetched_at.desc')
         return row['fetched_at'] if row else None
 
+    def refresh_defense_from_logs(self):
+        """Rebuild stale defense ranks from ESPN box scores (SQL fn; no-op when data is
+        under 36h old). Returns teams updated, or None if the call failed."""
+        try:
+            r = requests.post(f'{self.url}/rpc/refresh_team_defense_from_logs', headers=self.h,
+                              json={'stale_hours': 36}, timeout=60)
+            r.raise_for_status()
+            return int(r.json())
+        except Exception as e:  # noqa: BLE001 — fallback only; the freshness check still runs
+            print(f'[store] refresh_team_defense_from_logs failed: {e}')
+            return None
+
     def db_size_bytes(self):
         """Database size via the db_size_bytes() SQL function; None if unavailable."""
         try:

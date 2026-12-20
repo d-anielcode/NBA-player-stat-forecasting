@@ -159,3 +159,16 @@ def test_db_size_check_fails_run_when_near_limit():
     store = FakeStore(newest_defense=NOW.isoformat(), db_size_bytes=450 * 1024 * 1024)
     assert run(store=store) == 1
     assert store.status('db_size') == ['failed']
+
+
+def test_stale_defense_is_rebuilt_from_box_scores_before_check():
+    from datetime import timedelta
+    state = {'newest': (NOW - timedelta(days=30)).isoformat(), 'rebuilt': 0}
+    def rebuild():
+        state['rebuilt'] += 1
+        state['newest'] = NOW.isoformat()
+        return 30
+    store = FakeStore(newest_defense=lambda: state['newest'], refresh_defense_from_logs=rebuild)
+    run(store=store)
+    assert state['rebuilt'] == 1
+    assert store.status('defense_fresh') == ['ok']

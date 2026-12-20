@@ -101,6 +101,12 @@ def run_phase(phase, *, now, http, store, sleep=time.sleep, python=None, dry_run
                     code = python(step.target)
                     status, error = ('ok', None) if code == 0 else ('failed', f'exit {code}')
                 elif step.kind == 'check' and step.target == 'defense_fresh':
+                    # stats.nba.com is often unreachable even from the PC; when the
+                    # ranks go stale, rebuild them from ESPN box scores first.
+                    if checks.defense_fresh(store.newest_defense(), now):
+                        rebuilt = store.refresh_defense_from_logs()
+                        if rebuilt:
+                            print(f'[defense_fresh] rebuilt {rebuilt} teams from box scores')
                     error = checks.defense_fresh(store.newest_defense(), now)
                     status = 'failed' if error else 'ok'
                 elif step.kind == 'check' and step.target == 'db_size':

@@ -370,6 +370,12 @@ print(f"      Defense season: {DEF_SEASON} ({SEASON} has {len(current_gp)} teams
       f"min GP {min(current_gp) if current_gp else 0})")
 
 try:
+    # If this season's request itself failed, write nothing: falling back to last
+    # season here would save stale ranks with a fresh timestamp. (The prev-season
+    # fallback is only for early season, when this season's sample is too small.)
+    # The pipeline's refresh_team_defense_from_logs() covers stale data instead.
+    if df_current is None:
+        raise RuntimeError(f'{SEASON} opponent stats unavailable; keeping existing rows')
     # 4a. Season-long defense ranks (use NBA's native OPP_*_RANK columns)
     df_season = df_current if DEF_SEASON == SEASON else fetch_opponent_stats(season=DEF_SEASON)
     team_rows = []
@@ -377,7 +383,7 @@ try:
         abbr = _abbr_of(row)
         if not abbr:
             continue
-        entry = {'team_abbreviation': abbr, 'fetched_at': datetime.utcnow().isoformat()}
+        entry = {'team_abbreviation': abbr, 'fetched_at': datetime.utcnow().isoformat(), 'source': 'stats.nba.com'}
         for rank_col, nba_col in RANK_COL_MAP.items():
             val = row.get(nba_col)
             entry[rank_col] = int(val) if val is not None else 15
