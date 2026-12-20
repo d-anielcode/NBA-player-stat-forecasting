@@ -255,8 +255,8 @@ function tierTargetRate(label: ConfidenceLabel): number | null {
 }
 
 const TIER_COLORS: Record<ConfidenceLabel, string> = {
-  LOCK: 'text-violet-400',
-  PLAY: 'text-emerald-400',
+  LOCK: 'text-[var(--color-lock)]',
+  PLAY: 'text-[var(--color-play)]',
   LEAN: 'text-[#3B82F6]',
   FADE: 'text-red-400',
 }

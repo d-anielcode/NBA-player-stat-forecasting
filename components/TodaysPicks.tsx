@@ -35,8 +35,9 @@ const TYPE_BADGE: Record<string, { label: string; style: string }> = {
 }
 
 function labelStyle(label: string | undefined) {
-  if (label === 'LOCK') return 'text-violet-400 bg-violet-400/10 border-violet-400/25'
-  if (label === 'PLAY') return 'text-emerald-400 bg-emerald-400/10 border-emerald-400/25'
+  // Same tier colors as everywhere else (globals.css --color-lock / --color-play).
+  if (label === 'LOCK') return 'text-[var(--color-lock)] bg-[var(--color-lock)]/10 border-[var(--color-lock)]/25'
+  if (label === 'PLAY') return 'text-[var(--color-play)] bg-[var(--color-play)]/10 border-[var(--color-play)]/25'
   return 'text-white/40 bg-white/5 border-white/10'
 }
 

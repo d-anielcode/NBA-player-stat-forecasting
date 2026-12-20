@@ -79,8 +79,8 @@ function AltRow({ alt, mainLine, mainDir, statType }: { alt: AltLine; mainLine: 
       ? (mainDir === 'over' ? alt.line > mainLine : alt.line < mainLine)
       : false
 
-  const confColor = alt.confidence_label === 'LOCK' ? 'text-violet-400'
-    : alt.confidence_label === 'PLAY' ? 'text-emerald-400'
+  const confColor = alt.confidence_label === 'LOCK' ? 'text-[var(--color-lock)]'
+    : alt.confidence_label === 'PLAY' ? 'text-[var(--color-play)]'
     : alt.confidence_label === 'LEAN' ? 'text-[#3B82F6]'
     : alt.confidence_label === 'FADE' ? 'text-red-400'
     : 'text-white/30'

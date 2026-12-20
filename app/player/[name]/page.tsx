@@ -629,8 +629,8 @@ export default async function PlayerPage({ params }: { params: Promise<{ name: s
               <tbody className="divide-y divide-white/[0.04]">
                 {gradeRows.map((g, i) => {
                   const labelColors: Record<string, string> = {
-                    LOCK: 'text-violet-400',
-                    PLAY: 'text-emerald-400',
+                    LOCK: 'text-[var(--color-lock)]',
+                    PLAY: 'text-[var(--color-play)]',
                     LEAN: 'text-[#3B82F6]',
                     FADE: 'text-red-400',
                   }

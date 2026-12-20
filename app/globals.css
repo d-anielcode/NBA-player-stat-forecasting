@@ -151,3 +151,16 @@ select option {
   background-color: #1A1D27;
   color: #F1F2F6;
 }
+
+/* Lenis smooth scroll (recommended base styles) */
+html.lenis, html.lenis body { height: auto; }
+.lenis:not(.lenis-autoToggle).lenis-stopped { overflow: clip; }
+.lenis [data-lenis-prevent] { overscroll-behavior: contain; }
+
+/* Confidence meter: grows from the left on first paint (transform only). */
+@keyframes meter-grow { from { scale: 0 1; } to { scale: 1 1; } }
+.meter-fill { animation: meter-grow 700ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .meter-fill { animation: none; }
+}
