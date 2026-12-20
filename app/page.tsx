@@ -4,6 +4,7 @@ import ResultsHistory from '@/components/ResultsHistory'
 import { ConfidenceExplainer } from '@/components/ConfidenceExplainer'
 import { HomeContent } from '@/components/HomeContent'
 import { loadLineupMap } from '@/lib/lineups'
+import { getGameDay } from '@/lib/game-day'
 
 export const revalidate = 0
 
@@ -211,25 +212,6 @@ async function getData(): Promise<{ games: GameInfo[]; allProps: Prop[]; stale: 
   return { games, allProps: deduped, stale }
 }
 
-function getGameDay(games: GameInfo[]): string {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const tomorrow = new Date(today)
-  tomorrow.setDate(tomorrow.getDate() + 1)
-
-  const times = games
-    .map((g) => (g.commence_time ? new Date(g.commence_time).getTime() : null))
-    .filter((t): t is number => t !== null)
-
-  if (times.length === 0) return "Today's"
-  const earliest = new Date(Math.min(...times))
-  earliest.setHours(0, 0, 0, 0)
-
-  if (earliest.getTime() === today.getTime()) return "Today's"
-  if (earliest.getTime() === tomorrow.getTime()) return "Tomorrow's"
-  return earliest.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + "'s"
-}
-
 export default async function HomePage() {
   const todayET = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
   const [{ games, allProps, stale }, results, lineupMap] = await Promise.all([
@@ -237,7 +219,7 @@ export default async function HomePage() {
     getResults(),
     loadLineupMap(supabase, todayET),
   ])
-  const gameDay = getGameDay(games)
+  const gameDay = getGameDay(games.map((g) => g.commence_time))
 
   const propSummaries = allProps.map((p) => ({
     player_name: p.player_name,
