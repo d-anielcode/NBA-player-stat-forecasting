@@ -8,48 +8,12 @@ import { getGameDay } from '@/lib/game-day'
 
 export const revalidate = 0
 
-const TEAM_ABBR: Record<string, string> = {
-  // Full names
-  'Atlanta Hawks': 'atl', 'Boston Celtics': 'bos', 'Brooklyn Nets': 'bkn',
-  'Charlotte Hornets': 'cha', 'Chicago Bulls': 'chi', 'Cleveland Cavaliers': 'cle',
-  'Dallas Mavericks': 'dal', 'Denver Nuggets': 'den', 'Detroit Pistons': 'det',
-  'Golden State Warriors': 'gs', 'Houston Rockets': 'hou', 'Indiana Pacers': 'ind',
-  'Los Angeles Clippers': 'lac', 'Los Angeles Lakers': 'lal', 'Memphis Grizzlies': 'mem',
-  'Miami Heat': 'mia', 'Milwaukee Bucks': 'mil', 'Minnesota Timberwolves': 'min',
-  'New Orleans Pelicans': 'no', 'New York Knicks': 'ny', 'Oklahoma City Thunder': 'okc',
-  'Orlando Magic': 'orl', 'Philadelphia 76ers': 'phi', 'Phoenix Suns': 'phx',
-  'Portland Trail Blazers': 'por', 'Sacramento Kings': 'sac', 'San Antonio Spurs': 'sa',
-  'Toronto Raptors': 'tor', 'Utah Jazz': 'utah', 'Washington Wizards': 'wsh',
-  // Short-form names returned by odds-api.io
-  'LA Clippers': 'lac', 'LA Lakers': 'lal', 'Golden State': 'gs',
-  'New Orleans': 'no', 'New York': 'ny', 'San Antonio': 'sa',
-  'Oklahoma City': 'okc', 'Portland': 'por',
-}
-
-function teamAbbr(name: string | undefined | null): string {
-  if (!name) return '???'
-  return (TEAM_ABBR[name] ?? name.slice(0, 3)).toUpperCase()
-}
-
 interface GameInfo {
   game_id: string
   home_team: string | null
   away_team: string | null
   commence_time: string | null
   prop_count: number
-}
-
-function formatGameTime(iso: string | null): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  const month = d.toLocaleDateString('en-US', { month: 'short', timeZone: 'America/New_York' })
-  const day = d.toLocaleDateString('en-US', { day: 'numeric', timeZone: 'America/New_York' })
-  const time = d.toLocaleTimeString('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone: 'America/New_York',
-  })
-  return `${month} ${day} · ${time} ET`
 }
 
 function deduplicateProps(props: Prop[]): Prop[] {

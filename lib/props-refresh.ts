@@ -77,11 +77,17 @@ async function fetchAndCacheFreshProps(cfg: LeaguePropConfig): Promise<Prop[]> {
         return { ...p, game_date: gameDate }
       })
       const HBATCH = 500
+      // Check every batch: this upsert failed silently for a whole WNBA season
+      // when the table's key didn't match onConflict (fixed 2026-12-20).
+      let saved = 0
       for (let i = 0; i < historyRows.length; i += HBATCH) {
-        await supabase.from(cfg.historyTable).upsert(historyRows.slice(i, i + HBATCH), { onConflict: 'id,game_date' })
+        const batch = historyRows.slice(i, i + HBATCH)
+        const { error } = await supabase.from(cfg.historyTable).upsert(batch, { onConflict: 'id,game_date' })
+        if (error) logger.error(`[/api/props ${cfg.league}] ${cfg.historyTable} snapshot failed`, { error: error.message, rows: batch.length })
+        else saved += batch.length
       }
       const dates = [...new Set(historyRows.map((r) => r.game_date))].join(', ')
-      console.log(`[/api/props ${cfg.league}] Snapshotted ${existing.length} props to ${cfg.historyTable} for ${dates}`)
+      console.log(`[/api/props ${cfg.league}] Snapshotted ${saved}/${existing.length} props to ${cfg.historyTable} for ${dates}`)
     }
 
     const prevLines = await safeQuery(
