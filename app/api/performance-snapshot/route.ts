@@ -17,6 +17,7 @@ import { requireCronAuth } from '@/lib/api-auth'
 import { outOfSampleBuckets } from '@/lib/calibration'
 import { CURRENT_SEASON } from '@/lib/constants'
 import { seasonDateRange } from '@/lib/season'
+import { expireResultsCache } from '@/lib/cache-tags'
 
 export const maxDuration = 120
 
@@ -217,6 +218,7 @@ export async function GET(req: Request) {
     }
 
     console.log(`[performance-snapshot] stored: ${totals.ALL.total} props graded, ${days} days`)
+    expireResultsCache()
     return NextResponse.json({ ok: true, total: totals.ALL.total, days })
   } catch (err) {
     console.error('[performance-snapshot] error:', err)

@@ -3,6 +3,7 @@
 // Two lean parallel queries: all-time totals + last 5 game days.
 
 import { supabase } from '@/lib/supabase'
+import { cachedUnlessEmpty } from '@/lib/cache-tags'
 import { outOfSampleBuckets } from '@/lib/calibration'
 import { etYmd } from '@/lib/game-day'
 import { PageHero } from '@/components/layout/PageHero'
@@ -548,9 +549,11 @@ async function loadPropsDataFromSnapshot(): Promise<{
   if (error || !data) return null
 
   const row = data as unknown as SnapshotRow
-  // Accept snapshot if computed within the last 6 hours
+  // The snapshot is rebuilt once a night, right after grading, and nothing it
+  // holds changes in between. Accept it for 30 hours (one nightly cycle plus
+  // slack); a 6-hour limit sent most of the day to the slow live scan below.
   const ageMs = Date.now() - new Date(row.computed_at).getTime()
-  if (ageMs > 6 * 3600 * 1000) return null
+  if (ageMs > SNAPSHOT_MAX_AGE_MS) return null
 
   const dailyBreakdown = new Map<string, TierMap>()
   for (const { date, tiers } of row.daily_breakdown ?? [])
@@ -558,6 +561,46 @@ async function loadPropsDataFromSnapshot(): Promise<{
 
   return { totals: row.totals, days: row.days, dailyBreakdown, calibration: row.calibration }
 }
+
+const SNAPSHOT_MAX_AGE_MS = 30 * 3600 * 1000
+
+// ── Cached loaders ────────────────────────────────────────────────────────────
+// This page reads ?tab=, so it renders on every request and `revalidate` above
+// does not cache it. The loaders are cached instead (30 min, and expired by the
+// grading routes), so the live prop_grades scan runs at most once per window.
+// Maps are stored as entry arrays because the cache keeps JSON.
+
+type PropsData = { totals: TierMap; days: number; dailyBreakdown: [string, TierMap][]; calibration: CalibrationData }
+
+const getPropsData = cachedUnlessEmpty<PropsData>(
+  async () => {
+    // Try snapshot first (single fast SELECT). Fall back to live paginated queries.
+    const snap = await loadPropsDataFromSnapshot()
+    if (snap) return { ...snap, dailyBreakdown: [...snap.dailyBreakdown] }
+    const [a, c] = await Promise.all([loadAllTimeTotals(), loadCalibrationData()])
+    return { totals: a.totals, days: a.days, dailyBreakdown: [], calibration: c }
+  },
+  (d) => d.totals.ALL.total === 0,
+  'performance-props-v1',
+)
+
+const getDailyBreakdown = cachedUnlessEmpty<[string, TierMap][]>(
+  async () => [...(await loadDailyBreakdownFromResults())],
+  (d) => d.length === 0,
+  'performance-daily-v1',
+)
+
+const getGradedParlays = cachedUnlessEmpty<GradedParlay[]>(
+  loadGradedParlays,
+  (d) => d.length === 0,
+  'performance-parlays-v1',
+)
+
+const getStreakData = cachedUnlessEmpty<StreakData>(
+  loadStreakData,
+  (d) => d.totalDays === 0,
+  'performance-streaks-v1',
+)
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 export default async function PerformancePage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
@@ -571,28 +614,20 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
     streakData,
     dailyBreakdownLive,
   ] = await Promise.all([
-    tab === 'props'
-      ? (async () => {
-          // Try snapshot first (single fast SELECT). Fall back to live paginated queries.
-          const snap = await loadPropsDataFromSnapshot()
-          if (snap) return snap
-          const [a, c] = await Promise.all([loadAllTimeTotals(), loadCalibrationData()])
-          return { totals: a.totals, days: a.days, dailyBreakdown: new Map<string, TierMap>(), calibration: c }
-        })()
-      : Promise.resolve(null),
-    tab === 'parlays' ? loadGradedParlays() : Promise.resolve([] as GradedParlay[]),
-    tab === 'streaks' ? loadStreakData()    : Promise.resolve(null as StreakData | null),
+    tab === 'props' ? getPropsData() : Promise.resolve(null),
+    tab === 'parlays' ? getGradedParlays() : Promise.resolve([] as GradedParlay[]),
+    tab === 'streaks' ? getStreakData()    : Promise.resolve(null as StreakData | null),
     // Always load daily breakdown from prop_results (same source as Model Performance on home page).
     // This bypasses snapshot staleness and the prop_grades 5000-row limit.
-    tab === 'props' ? loadDailyBreakdownFromResults() : Promise.resolve(new Map<string, TierMap>()),
+    tab === 'props' ? getDailyBreakdown() : Promise.resolve([] as [string, TierMap][]),
   ])
 
   const totals        = propsData?.totals        ?? null
   const days          = propsData?.days          ?? 0
   // Prefer live prop_results data; snapshot daily_breakdown only as last resort
-  const dailyBreakdown = (dailyBreakdownLive as Map<string, TierMap>).size > 0
-    ? (dailyBreakdownLive as Map<string, TierMap>)
-    : propsData?.dailyBreakdown ?? new Map<string, TierMap>()
+  const dailyBreakdown = new Map<string, TierMap>(
+    dailyBreakdownLive.length > 0 ? dailyBreakdownLive : propsData?.dailyBreakdown ?? [],
+  )
   const calibration   = propsData?.calibration   ?? null
   const hasData       = (totals?.ALL.total ?? 0) > 0
 

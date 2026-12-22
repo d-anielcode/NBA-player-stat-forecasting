@@ -311,49 +311,60 @@ export default async function PlayerPage({ params }: { params: Promise<{ name: s
   const playerName = decodeURIComponent(name)
   const now = new Date().toISOString()
 
-  // ── 1. Props ──────────────────────────────────────────────────────────────────
-  const { data: rawProps } = await supabase
-    .from('props')
-    .select('*')
-    .ilike('player_name', playerName)
-    .or(`commence_time.is.null,commence_time.gt.${now}`)
-    .order('confidence_score', { ascending: false, nullsFirst: false })
+  // ── 1–4. Everything this page reads, in one round trip ───────────────────────
+  // None of these queries depends on another's result, so they run together
+  // instead of one after the other.
+  const nameVariants = getEspnVariants(playerName)
+  // ET date matches the cron.
+  const todayET = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+  const [
+    { data: rawProps },
+    { data: logRows },
+    { data: gradeRows },
+    lineupMap,
+    { data: seasonRows },
+    espnRosters,
+  ] = await Promise.all([
+    // Props
+    supabase
+      .from('props')
+      .select('*')
+      .ilike('player_name', playerName)
+      .or(`commence_time.is.null,commence_time.gt.${now}`)
+      .order('confidence_score', { ascending: false, nullsFirst: false }),
+    // ALL game logs (no limit — needed for full-season splits)
+    supabase
+      .from('player_game_logs')
+      .select('*')
+      .in('player_name', nameVariants)
+      .order('game_date', { ascending: false }),
+    // Grade history (past Prizm picks for this player)
+    supabase
+      .from('prop_grades')
+      .select('game_date, stat_type, line, direction, confidence_label, confidence_score, actual_value, hit')
+      .in('player_name', nameVariants)
+      .not('hit', 'is', null)
+      .order('game_date', { ascending: false })
+      .limit(20),
+    // Today's lineup status for the header badge
+    loadLineupMap(supabase, todayET),
+    // Season stats
+    supabase
+      .from('player_season_stats')
+      .select('*')
+      .in('player_name', nameVariants)
+      .in('season', [CURRENT_SEASON, shiftSeason(CURRENT_SEASON, -1)])
+      .order('games_played', { ascending: true }),
+    // Current ESPN rosters (cached for an hour inside fetchEspnRosters)
+    fetchEspnRosters(),
+  ])
 
   const playerProps = deduplicateProps((rawProps ?? []) as Prop[])
   const firstProp   = (rawProps ?? [])[0] as Prop | undefined
   const commence    = firstProp?.commence_time
   const homeTeam    = firstProp?.home_team ?? ''
   const awayTeam    = firstProp?.away_team ?? ''
-
-  // ── 2. ALL game logs (no limit — needed for full-season splits) ───────────────
-  const nameVariants = getEspnVariants(playerName)
-  const { data: logRows } = await supabase
-    .from('player_game_logs')
-    .select('*')
-    .in('player_name', nameVariants)
-    .order('game_date', { ascending: false })
-
-  // ── 3. Grade history (past Prizm picks for this player) ──────────────────────
-  const { data: gradeRows } = await supabase
-    .from('prop_grades')
-    .select('game_date, stat_type, line, direction, confidence_label, confidence_score, actual_value, hit')
-    .in('player_name', nameVariants)
-    .not('hit', 'is', null)
-    .order('game_date', { ascending: false })
-    .limit(20)
-
-  // Today's lineup status for the header badge. ET date matches the cron.
-  const todayET = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
-  const lineupMap = await loadLineupMap(supabase, todayET)
   const playerLineupInfo = lineupBadgeFor(lineupMap, playerName)
-
-  // ── 4. Season stats ───────────────────────────────────────────────────────────
-  const { data: seasonRows } = await supabase
-    .from('player_season_stats')
-    .select('*')
-    .in('player_name', nameVariants)
-    .in('season', [CURRENT_SEASON, shiftSeason(CURRENT_SEASON, -1)])
-    .order('games_played', { ascending: true })
 
   // Same rule as enrich: last season until this season has a real sample.
   // (ascending order → the largest-sample name variant wins per player.)
@@ -369,7 +380,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ name: s
   const latestMatchup = (logRows?.[0]?.matchup as string) ?? ''
   const homeAbbr = homeTeam ? (TEAM_ABBR[homeTeam] ?? null) : null
   const awayAbbr = awayTeam ? (TEAM_ABBR[awayTeam] ?? null) : null
-  const tonight = resolvePlayerTeam(playerName, latestMatchup, homeAbbr, awayAbbr, await fetchEspnRosters())
+  const tonight = resolvePlayerTeam(playerName, latestMatchup, homeAbbr, awayAbbr, espnRosters)
   const playerTeamAbbr = tonight.playerTeamAbbr ?? ''
   const tonightOpponentAbbr: string | null = tonight.opponentAbbr
   const isHomeTonight: boolean | null = tonight.isHome
