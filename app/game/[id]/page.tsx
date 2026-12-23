@@ -1,7 +1,9 @@
 import { supabase } from '@/lib/supabase'
 import { fetchEspnRosters, resolvePlayerTeam } from '@/lib/rosters'
 import GamePropsTable from '@/components/GamePropsTable'
-import { loadLineupMap } from '@/lib/lineups'
+import { loadLineupMap, normalizePlayerName } from '@/lib/lineups'
+import { fetchEspnInjuries } from '@/lib/espn-injuries'
+import { uniqueProps } from '@/lib/dedup'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { PageHero } from '@/components/layout/PageHero'
@@ -30,12 +32,13 @@ async function getGameProps(gameId: string): Promise<PropWithAlts[]> {
   const [{ data, error }, { data: alts }] = await Promise.all([
     supabase
       .from('props')
-      .select('*')
+      .select('id, player_name, game_id, stat_type, line, direction, odds, sportsbook, opening_line, '
+        + 'confidence_score, confidence_label, confidence_reason, home_team, away_team, commence_time')
       .eq('game_id', gameId)
       .order('confidence_score', { ascending: false, nullsFirst: false }),
     supabase
       .from('prop_alts')
-      .select('*')
+      .select('player_name, stat_type, line, direction, odds')
       .eq('game_id', gameId),
   ])
 
@@ -44,20 +47,15 @@ async function getGameProps(gameId: string): Promise<PropWithAlts[]> {
     return []
   }
 
-  const TIER_ORDER: Record<string, number> = { LOCK: 0, PLAY: 1, FADE: 2 }
-  const props = ((data ?? []) as Prop[]).sort((a, b) => {
-    const ta = TIER_ORDER[a.confidence_label ?? ''] ?? 4
-    const tb = TIER_ORDER[b.confidence_label ?? ''] ?? 4
-    if (ta !== tb) return ta - tb
-    return (b.confidence_score ?? 0) - (a.confidence_score ?? 0)
-  })
-  const altRows = (alts ?? []) as (AltLine & { player_name: string; stat_type: string; game_id: string })[]
+  const props = uniqueProps((data ?? []) as unknown as Prop[])
+  const altRows = (alts ?? []) as (AltLine & { player_name: string; stat_type: string })[]
 
   return props.map((p) => ({
     ...p,
     altLines: altRows
       .filter((a) => a.player_name === p.player_name && a.stat_type === p.stat_type && a.direction === p.direction)
-      .sort((a, b) => a.line - b.line),
+      .sort((a, b) => a.line - b.line)
+      .map(({ line, direction, odds }) => ({ line, direction, odds })),
   }))
 }
 
@@ -173,40 +171,15 @@ async function gradeGameProps(
   return results
 }
 
-// ── ESPN injury fetch ─────────────────────────────────────────────────────────
-type InjuryStatus = 'out' | 'doubtful' | 'questionable'
-interface InjuryAlert { playerName: string; status: InjuryStatus }
-
-async function fetchInjuriesForGame(propPlayers: string[]): Promise<InjuryAlert[]> {
-  const playerSet = new Set(propPlayers.map((n) => n.toLowerCase()))
-  try {
-    const res = await fetch(
-      'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries',
-      { next: { revalidate: 1800 } }
-    )
-    if (!res.ok) return []
-    const data = await res.json() as {
-      injuries?: Array<{
-        athlete?: { displayName?: string }
-        type?:    { description?: string }
-        status?:  string
-      }>
-    }
-    const alerts: InjuryAlert[] = []
-    for (const item of data.injuries ?? []) {
-      const name = item.athlete?.displayName?.trim()
-      if (!name || !playerSet.has(name.toLowerCase())) continue
-      const raw = (item.type?.description ?? item.status ?? '').toLowerCase()
-      let status: InjuryStatus | null = null
-      if (raw.includes('out'))          status = 'out'
-      else if (raw.includes('doubtful')) status = 'doubtful'
-      else if (raw.includes('question')) status = 'questionable'
-      if (status) alerts.push({ playerName: name, status })
-    }
-    return alerts
-  } catch {
-    return []
-  }
+/** Players on tonight's props who are listed as out, doubtful or questionable. */
+async function injuriesForGame(propPlayers: string[], commenceTime: string | null) {
+  // The report is live, so it says nothing about a game that has already started.
+  if (!commenceTime || new Date(commenceTime) <= new Date()) return []
+  const report = await fetchEspnInjuries()
+  return propPlayers.flatMap((playerName) => {
+    const status = report.get(normalizePlayerName(playerName))?.status
+    return status && status !== 'active' ? [{ playerName, status }] : []
+  })
 }
 
 function formatGameTime(iso: string | undefined | null): string {
@@ -237,7 +210,7 @@ export default async function GamePage({
   const todayET = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
   const [oppCtx, injuries, propResults, lineupMap] = await Promise.all([
     buildOppCtx(props),
-    fetchInjuriesForGame(uniquePropPlayers),
+    injuriesForGame(uniquePropPlayers, props[0]?.commence_time ?? null),
     gradeGameProps(props, props[0]?.commence_time ?? null),
     loadLineupMap(supabase, todayET),
   ])
