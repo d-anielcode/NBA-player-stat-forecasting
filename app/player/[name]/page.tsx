@@ -7,7 +7,7 @@ import Link from 'next/link'
 import { PageHero } from '@/components/layout/PageHero'
 import { StatTile } from '@/components/layout/StatTile'
 import type { Prop, StatType } from '@/types'
-import { getEspnVariants } from '@/lib/player-aliases'
+import { playerNameVariants } from '@/lib/player-aliases'
 import { TEAM_ABBR, normalizeTeamAbbr } from '@/lib/team-abbr'
 import { fetchEspnRosters, resolvePlayerTeam } from '@/lib/rosters'
 import { CURRENT_SEASON } from '@/lib/constants'
@@ -314,7 +314,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ name: s
   // ── 1–4. Everything this page reads, in one round trip ───────────────────────
   // None of these queries depends on another's result, so they run together
   // instead of one after the other.
-  const nameVariants = getEspnVariants(playerName)
+  const nameVariants = playerNameVariants(playerName)
   // ET date matches the cron.
   const todayET = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
   const [
@@ -329,7 +329,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ name: s
     supabase
       .from('props')
       .select('*')
-      .ilike('player_name', playerName)
+      .in('player_name', nameVariants)
       .or(`commence_time.is.null,commence_time.gt.${now}`)
       .order('confidence_score', { ascending: false, nullsFirst: false }),
     // ALL game logs (no limit — needed for full-season splits)

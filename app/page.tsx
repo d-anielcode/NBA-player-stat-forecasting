@@ -73,6 +73,7 @@ async function getData(): Promise<{ games: GameInfo[]; allProps: Prop[]; stale: 
         .from('props')
         .select('*')
         .order('confidence_score', { ascending: false, nullsFirst: false })
+        .order('id')
         .range(from, from + PAGE - 1)
       if (futureOnly) q = q.or(`commence_time.is.null,commence_time.gt.${now}`)
       const { data, error } = await q

@@ -87,6 +87,7 @@ async function getEdgePicks(): Promise<{ picks: EdgePick[]; hiddenImplausible: n
       .or(`commence_time.is.null,commence_time.gt.${now}`)
       .not('confidence_score', 'is', null)
       .not('odds', 'is', null)
+      .order('id')
       .range(from, from + PAGE - 1)
     if (error) { console.error('[edge] supabase error:', error.message); break }
     if (!data || data.length === 0) break

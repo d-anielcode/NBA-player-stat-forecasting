@@ -8,7 +8,7 @@
  * UI layer — surfacing the signal to users so they can see why a prop scored
  * the way it did.
  */
-import { supabase } from '@/lib/supabase'
+import { supabase, paginatedSelect } from '@/lib/supabase'
 import type { Direction, StatType } from '@/types'
 
 export interface PlayerBiasRow {
@@ -30,11 +30,15 @@ export const BIAS_DISPLAY_THRESHOLD = 0.05
 /** Load all player_line_bias rows keyed by "player|stat_type". Server-only. */
 export async function loadPlayerBiasMap(): Promise<Map<string, PlayerBiasRow>> {
   const map = new Map<string, PlayerBiasRow>()
-  const { data, error } = await supabase
-    .from('player_line_bias')
-    .select('player_name, stat_type, hit_rate, sample_count, median_ratio')
-  if (error || !data) return map
-  for (const row of data as PlayerBiasRow[]) {
+  const rows = await paginatedSelect<PlayerBiasRow>(
+    (from, to) => supabase
+      .from('player_line_bias')
+      .select('player_name, stat_type, hit_rate, sample_count, median_ratio')
+      .order('id')
+      .range(from, to),
+    { context: 'load player bias' },
+  ).catch(() => [] as PlayerBiasRow[])
+  for (const row of rows) {
     map.set(`${row.player_name}|${row.stat_type}`, row)
   }
   return map

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { playerNameVariants } from '../player-aliases'
+import { normalizePlayerName } from '../lineups'
 
 describe('playerNameVariants', () => {
   // Regression: enrich matched logs by exact prop spelling, so a "Nikola Jokic"
@@ -32,5 +33,22 @@ describe('playerNameVariants suffix and initials forms', () => {
 
   it('adds accents for listed names', () => {
     expect(playerNameVariants('Dennis Schroder')).toContain('Dennis Schröder')
+  })
+})
+
+// Regression: about 10% of props (Jokic, Doncic, Sengun, Sarr, Barrett, Porter Jr.) never
+// matched a box score by exact name and were graded "did not play".
+describe('normalizePlayerName', () => {
+  it.each([
+    ['Nikola Jokic', 'Nikola Jokić'], ['RJ Barrett', 'R.J. Barrett'], ['Alex Sarr', 'Alexandre Sarr'],
+    ['Nic Claxton', 'Nicolas Claxton'], ['Michael Porter Jr.', 'Michael Porter Jr'], ['Darius Acuff', 'Darius Acuff Jr.'],
+    ['Green, Jalen', 'Jalen Green'], ['Kevin Porter, Jr.', 'Kevin Porter Jr.'], ['Alperen Sengun', 'Alperen Sengün'],
+  ])('%s = %s', (a, b) => expect(normalizePlayerName(a)).toBe(normalizePlayerName(b)))
+  it('keeps different players apart', () => {
+    expect(normalizePlayerName('Jalen Williams')).not.toBe(normalizePlayerName('Jaylin Williams'))
+    expect(normalizePlayerName('Jalen Green')).not.toBe(normalizePlayerName('Josh Green'))
+  })
+  it('variants include suffix forms the logs may use', () => {
+    expect(playerNameVariants('Kevin Porter')).toContain('Kevin Porter Jr.')
   })
 })

@@ -1,4 +1,6 @@
 import { supabase } from '@/lib/supabase'
+import { playerNameVariants } from '@/lib/player-aliases'
+import { normalizePlayerName } from '@/lib/lineups'
 import { ConfidenceBadge } from '@/components/ConfidenceBadge'
 import { tierTargets } from '@/lib/calibration'
 import Link from 'next/link'
@@ -118,16 +120,18 @@ const STAT_LABELS: Record<StatType, string> = {
 async function loadLogsMap(playerNames: string[]): Promise<Map<string, GameLog[]>> {
   const logsMap = new Map<string, GameLog[]>()
   const PLAYER_BATCH = 50
-  for (let i = 0; i < playerNames.length; i += PLAYER_BATCH) {
-    const batch = playerNames.slice(i, i + PLAYER_BATCH)
-    const { data: logRows, error } = await supabase
-      .from('player_game_logs')
-      .select('player_name, game_date, points, rebounds, assists, steals, blocks, fg3m, pra, minutes')
-      .in('player_name', batch)
-      .order('game_date', { ascending: false })
+  const batches: string[][] = []
+  for (let i = 0; i < playerNames.length; i += PLAYER_BATCH) batches.push(playerNames.slice(i, i + PLAYER_BATCH))
+  // Streaks only need recent games, so the 1000-row cap per batch is enough here.
+  const results = await Promise.all(batches.map((batch) => supabase
+    .from('player_game_logs')
+    .select('player_name, game_date, points, rebounds, assists, steals, blocks, fg3m, pra, minutes')
+    .in('player_name', [...new Set(batch.flatMap(playerNameVariants))])
+    .order('game_date', { ascending: false })))
+  for (const { data: logRows, error } of results) {
     if (error) { console.error('[trends] logs error:', error.message); continue }
     for (const row of (logRows ?? [])) {
-      const name = String(row.player_name)
+      const name = normalizePlayerName(String(row.player_name))
       if (!logsMap.has(name)) logsMap.set(name, [])
       logsMap.get(name)!.push({
         player_name: name,
@@ -157,6 +161,7 @@ async function getStreaks(hot: boolean): Promise<StreakEntry[]> {
       .select('*')
       .or(`commence_time.is.null,commence_time.gt.${now}`)
       .order('confidence_score', { ascending: false, nullsFirst: false })
+      .order('id')
       .range(from, from + PAGE - 1)
     if (error) { console.error('[trends] props error:', error.message); break }
     if (!data || data.length === 0) break
@@ -170,7 +175,7 @@ async function getStreaks(hot: boolean): Promise<StreakEntry[]> {
 
   const entries: StreakEntry[] = []
   for (const prop of props) {
-    const logs = logsMap.get(prop.player_name) ?? []
+    const logs = logsMap.get(normalizePlayerName(prop.player_name)) ?? []
     if (logs.length === 0) continue
     const streak = consecutiveStreak(logs, prop.stat_type, prop.line, prop.direction, hot)
     if (streak >= 5) {
@@ -208,6 +213,7 @@ async function getTierAccuracy(): Promise<TierAccuracy[]> {
       .not('confidence_label', 'is', null)
       .not('hit', 'is', null)
       .gte('game_date', cutoff)
+      .order('id')
       .range(from, from + PAGE - 1)
     if (error) { console.error('[trends] prop_grades error:', error.message); break }
     if (!data || data.length === 0) break

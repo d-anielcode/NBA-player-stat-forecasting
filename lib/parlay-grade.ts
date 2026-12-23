@@ -22,11 +22,10 @@ export interface LegGrade {
 
 const MIN_MINUTES = 5
 
-/** Index key for a player's game log: normalized name without Jr./Sr./II-IV, so a
+/** Index key for a player's game log: canonical name plus date, so a
  *  leg "Darius Acuff" finds logs stored as "Darius Acuff Jr." (and Jokic/Jokić). */
 export function logKey(playerName: string, gameDate: string): string {
-  const bare = normalizePlayerName(playerName).replace(/\s+(jr|sr|ii|iii|iv)$/, '')
-  return `${bare}|${gameDate}`
+  return `${normalizePlayerName(playerName)}|${gameDate}`
 }
 
 function actualValue(log: Record<string, unknown>, statType: string): number | null {

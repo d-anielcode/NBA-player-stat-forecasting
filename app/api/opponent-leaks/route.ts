@@ -103,6 +103,7 @@ export async function GET(req: Request) {
         .from('historical_prop_lines')
         .select('player_name, stat_type, line, game_date')
         .eq('direction', 'over')
+        .order('id')
         .range(from, from + PAGE - 1)
       if (!page || page.length === 0) break
       for (const row of page) props.push(row as PropRow)
@@ -123,6 +124,7 @@ export async function GET(req: Request) {
         .from('player_game_logs')
         .select('player_name, game_date, matchup, is_home, points, rebounds, assists, pra, blocks, steals, fg3m')
         .in('player_name', playerSet)
+        .order('id')
         .range(from, from + PAGE - 1)
       if (!page || page.length === 0) break
       for (const row of page) allLogs.push(row as LogRow)

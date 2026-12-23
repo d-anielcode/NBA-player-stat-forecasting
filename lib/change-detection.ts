@@ -6,7 +6,7 @@
  *
  * Material changes:
  *   - Player ruled OUT or DOUBTFUL (injury report)
- *   - Confidence score dropped below PLAY threshold (< 60)
+ *   - No longer rated LOCK or PLAY
  *   - Confidence dropped ≥ 10 points (even if still PLAY)
  *   - Line moved significantly (≥ 2 pts for PTS/REB/AST/PRA, ≥ 1 for 3PM/BLK/STL)
  *   - New LOCK emerged that was PLAY/LEAN in the morning (score jumped ≥ 8)
@@ -65,19 +65,20 @@ const LINE_MOVE_THRESHOLD: Record<string, number> = {
 }
 
 const SCORE_DROP_THRESHOLD = 10    // flag if score dropped by this much
-const PLAY_FLOOR           = 60    // below this = not worthy of a parlay leg
+// Tier cutoffs come from the calibration table, so go by the label, not a fixed score.
+const isPlayable = (label: string | null | undefined) => label === 'LOCK' || label === 'PLAY'
 
 export function detectChanges(
   parlayId:     string,
   parlayType:   string,
   morningLegs:  MorningLeg[],
-  middayProps:  Map<string, MiddayProp>,   // keyed by "player_name|stat_type"
+  middayProps:  Map<string, MiddayProp>,   // keyed by "player_name|stat_type|direction"
   injuries:     Map<string, InjuryStatus>, // keyed by player_name
 ): ChangeReport {
   const changes: LegChange[] = []
 
   for (const leg of morningLegs) {
-    const key      = `${leg.player_name}|${leg.stat_type}`
+    const key      = `${leg.player_name}|${leg.stat_type}|${leg.direction}`
     const midday   = middayProps.get(key)
     const injury   = injuries.get(leg.player_name)
     const mornScore = leg.confidence_score ?? 0
@@ -112,8 +113,8 @@ export function detectChanges(
 
     const midScore = midday.confidence_score ?? 0
 
-    // 3. Score dropped below PLAY floor
-    if (midScore < PLAY_FLOOR && mornScore >= PLAY_FLOOR) {
+    // 3. No longer a LOCK/PLAY
+    if (!isPlayable(midday.confidence_label)) {
       changes.push({
         playerName:          leg.player_name,
         statType:            leg.stat_type,
@@ -151,7 +152,7 @@ export function detectChanges(
         detail:              `${leg.player_name} line moved ${leg.line} → ${midday.line} (${lineDelta >= threshold ? 'significant' : 'minor'})`,
         morningScore:        mornScore,
         middayScore:         midScore,
-        requiresReplacement: midScore < PLAY_FLOOR, // only replace if score also dropped
+        requiresReplacement: false, // still LOCK/PLAY at the new line; noted, not replaced
       })
     }
   }

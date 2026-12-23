@@ -24,15 +24,20 @@ export const maxDuration = 120  // bumped from 60: now awaits streak generation 
 //     · No SGP discount (cross-game parlay)
 //     · Independent pools — picks can overlap across tiers
 //
-// GET  ?date=YYYY-MM-DD  — preview without saving
-// POST ?date=YYYY-MM-DD  — generate and save to curated_parlays (parlay_type='premium')
-//
-// Idempotent: POST skips if TARGET parlays already exist for the date.
+// GET/POST ?date=YYYY-MM-DD  generate and save to curated_parlays.
+//   Once a card exists for the date, later calls only swap parlays whose legs
+//   materially changed (same as ?pass=2) and fill any missing tier, so picks
+//   people have already seen stay put.
+//   ?force=true   throw the card away and rebuild it
+//   ?stats=true   pool breakdown, saves nothing
 
 import { NextResponse }  from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import { supabase, safeQuery } from '@/lib/supabase'
+import { supabase, safeQuery, paginatedSelect } from '@/lib/supabase'
+import { etDayWindow, isUpcomingOn } from '@/lib/game-day'
+import { loadStartedPlayers } from '@/lib/started-players'
 import { requireCronAuth, internalAuthHeaders } from '@/lib/api-auth'
+import { GET as generateStreak } from '@/app/api/feed/generate/streak/route'
 import { logger } from '@/lib/logger'
 import { detectChanges, type ChangeReport } from '@/lib/change-detection'
 import { ev as computeEv, americanToDecimal } from '@/lib/ev'
@@ -378,9 +383,9 @@ async function generateCuratedParlays(gameDate: string): Promise<ParlayResult[]>
   if (error || !propsRaw || propsRaw.length === 0) return []
 
   // Filter to target date + allowed markets + minimum line thresholds + bettable odds
+  // Scheduled runs can be hours late, so never pick a game that already tipped.
   const eligible = propsRaw.filter((p) =>
-    p.commence_time &&
-    toEasternDate(p.commence_time) === gameDate &&
+    isUpcomingOn(p.commence_time, gameDate) &&
     ALLOWED_MARKETS.has(p.stat_type) &&
     ALLOWED_TIERS.has(p.confidence_label ?? '') &&
     p.line >= (MIN_LINE[p.stat_type] ?? 0) &&
@@ -589,17 +594,37 @@ async function generateCuratedParlays(gameDate: string): Promise<ParlayResult[]>
 // Compares morning parlays against re-enriched props and injury data.
 // Only generates replacement parlays if material changes detected.
 
+const PARLAY_TIERS = ['value', 'combo', 'premium', 'jackpot'] as const
+
+// Runs in-process: an HTTP call to our own URL can hit deployment protection.
+async function runStreak(gameDate: string, query = '') {
+  try {
+    const res = await generateStreak(new Request(
+      `http://internal/api/feed/generate/streak?date=${gameDate}${query}`, { headers: internalAuthHeaders() }))
+    if (!res.ok) logger.warn('[generate/parlay] streak returned non-OK', { status: res.status })
+  } catch (e) {
+    logger.error('[generate/parlay] streak generation failed', { err: String(e) })
+  }
+}
+
 async function handlePass2(gameDate: string) {
   // 1. Load morning (Pass 1) parlays for today
-  const { data: morningParlays, error: mpErr } = await adminClient
+  const { data: activeParlays, error: mpErr } = await adminClient
     .from('curated_parlays')
     .select('id, title, parlay_type, legs, est_multiplier')
     .eq('game_date', gameDate)
     .eq('active', true)
     .eq('superseded', false)
-    .in('parlay_type', ['value', 'combo', 'premium', 'jackpot'])
+    .in('parlay_type', [...PARLAY_TIERS])
 
-  if (mpErr || !morningParlays || morningParlays.length === 0) {
+  // A parlay with a leg already in play is locked in: swapping it now would
+  // rewrite a pick people may have placed, and props for live games are gone.
+  const started = await loadStartedPlayers(gameDate)
+  const morningParlays = (activeParlays ?? []).filter((p) =>
+    !((p.legs as Array<Record<string, unknown>>) ?? []).some((l) => started.has(l.player_name as string)))
+
+  const missingTiers = PARLAY_TIERS.filter((t) => !(activeParlays ?? []).some((p) => p.parlay_type === t))
+  if (mpErr || !activeParlays || activeParlays.length === 0) {
     return NextResponse.json({
       message: 'No morning parlays found to re-evaluate',
       date: gameDate,
@@ -609,12 +634,17 @@ async function handlePass2(gameDate: string) {
   }
 
   // 2. Load current re-enriched props (already updated by 11 AM enrich step)
-  const currentProps = await safeQuery(
-    supabase
+  const currentProps = await paginatedSelect<{
+    player_name: string; stat_type: string; line: number; direction: string;
+    confidence_label: string | null; confidence_score: number | null; commence_time: string | null;
+  }>(
+    (from, to) => supabase
       .from('props')
-      .select('player_name, stat_type, line, direction, confidence_label, confidence_score, odds, game_id, home_team, away_team, commence_time')
-      .in('confidence_label', ['LOCK', 'PLAY', 'FADE']),
-    'pass2: load re-enriched props'
+      .select('player_name, stat_type, line, direction, confidence_label, confidence_score, commence_time')
+      .in('confidence_label', ['LOCK', 'PLAY', 'FADE'])
+      .order('id')
+      .range(from, to),
+    { context: 'pass2: load re-enriched props' }
   )
 
   const middayPropMap = new Map<string, {
@@ -623,8 +653,8 @@ async function handlePass2(gameDate: string) {
   }>()
   for (const p of currentProps) {
     if (!p.commence_time || toEasternDate(p.commence_time) !== gameDate) continue
-    const key = `${p.player_name}|${p.stat_type}`
-    // Keep highest score per player|stat (same dedup as morning)
+    const key = `${p.player_name}|${p.stat_type}|${p.direction}`
+    // Keep the highest score per player, stat and side
     const existing = middayPropMap.get(key)
     if (!existing || (p.confidence_score ?? 0) > (existing.confidence_score ?? 0)) {
       middayPropMap.set(key, p)
@@ -635,17 +665,19 @@ async function handlePass2(gameDate: string) {
   // We detect injuries by checking if a player's midday prop disappeared or
   // if their confidence reason mentions OUT/DOUBTFUL
   const injuryMap = new Map<string, { player_name: string; status: 'out' | 'doubtful' | 'questionable' | 'active' }>()
-  const allProps = await safeQuery(
-    supabase
+  const allProps = await paginatedSelect<{ player_name: string; confidence_reason: string | null }>(
+    (from, to) => supabase
       .from('props')
       .select('player_name, confidence_reason')
-      .not('confidence_reason', 'is', null),
-    'pass2: load injury reasons'
+      .not('confidence_reason', 'is', null)
+      .order('id')
+      .range(from, to),
+    { context: 'pass2: load injury reasons' }
   )
 
   for (const p of allProps) {
     if (!p.confidence_reason) continue
-    const outMatch = (p.confidence_reason as string).match(/listed as (OUT|DOUBTFUL|QUESTIONABLE)/)
+    const outMatch = p.confidence_reason.match(/listed as (OUT|DOUBTFUL|QUESTIONABLE)/)
     if (outMatch) {
       const status = outMatch[1].toLowerCase() as 'out' | 'doubtful' | 'questionable'
       injuryMap.set(p.player_name, { player_name: p.player_name, status })
@@ -677,14 +709,16 @@ async function handlePass2(gameDate: string) {
 
   const needsUpdate = reports.filter((r) => r.hasSignificantChange)
 
-  if (needsUpdate.length === 0) {
+  if (needsUpdate.length === 0 && missingTiers.length === 0) {
+    await runStreak(gameDate)
     console.log(`[generate/parlay] Pass 2: No material changes detected for ${gameDate} — morning picks confirmed`)
     return NextResponse.json({
       message: `Pass 2: Morning picks confirmed — no material changes detected`,
       date: gameDate,
       pass: 2,
       updated: 0,
-      confirmed: morningParlays.length,
+      confirmed: activeParlays.length,
+      kept: activeParlays.length,
       reports: reports.map((r) => ({ parlayType: r.parlayType, changes: r.changes.length })),
     })
   }
@@ -692,7 +726,9 @@ async function handlePass2(gameDate: string) {
   // 5. Generate replacement parlays for those with significant changes
   const results = await generateCuratedParlays(gameDate)
   if (results.length === 0) {
+    await runStreak(gameDate)
     return NextResponse.json({
+      kept: activeParlays.length,
       message: 'Pass 2: Changes detected but not enough qualifying props to rebuild',
       date: gameDate,
       pass: 2,
@@ -701,10 +737,11 @@ async function handlePass2(gameDate: string) {
     })
   }
 
-  let updated = 0
+  let updated = 0, added = 0
   const errors: string[] = []
 
-  for (const report of needsUpdate) {
+  const fills = missingTiers.map((t) => ({ parlayId: null, parlayType: t as string, summary: null }))
+  for (const report of [...needsUpdate, ...fills]) {
     const replacement = results.find((r) => r.tier === report.parlayType)
     if (!replacement) continue
 
@@ -730,7 +767,7 @@ async function handlePass2(gameDate: string) {
           l10_total:        l.l10_total,
         })),
         active:         true,
-        pass:           2,
+        pass:           report.parlayId ? 2 : 1,
         replaces_id:    report.parlayId,
         change_summary: report.summary,
         superseded:     false,
@@ -742,6 +779,8 @@ async function handlePass2(gameDate: string) {
       errors.push(`Insert ${report.parlayType}: ${insertErr.message}`)
       continue
     }
+
+    if (!report.parlayId) { added++; continue }
 
     // 5b. Mark the morning parlay as superseded
     const { error: updateErr } = await adminClient
@@ -771,23 +810,16 @@ async function handlePass2(gameDate: string) {
   }
 
   // 7. Also fire streak re-evaluation
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL
-    ?? (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000')
-  try {
-    const streakRes = await fetch(`${baseUrl}/api/feed/generate/streak?date=${gameDate}&pass=2`, {
-      headers: internalAuthHeaders(),
-    })
-    if (!streakRes.ok) logger.warn('[generate/parlay] streak pass2 returned non-OK', { status: streakRes.status })
-  } catch (e) {
-    logger.error('[generate/parlay] streak pass2 failed', { err: String(e) })
-  }
+  await runStreak(gameDate)
 
   return NextResponse.json({
     message: `Pass 2: Updated ${updated} parlay(s) for ${gameDate}`,
     date:    gameDate,
     pass:    2,
     updated,
-    confirmed: morningParlays.length - updated,
+    added,
+    kept:      activeParlays.length,
+    confirmed: activeParlays.length - updated,
     reports: reports.map((r) => ({
       parlayType: r.parlayType,
       hasChange:  r.hasSignificantChange,
@@ -819,6 +851,7 @@ async function generateParlays(req: Request) {
   const gameDate = url.searchParams.get('date')
     ?? new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
   const pass     = url.searchParams.get('pass')
+  const force    = url.searchParams.get('force') === 'true'
   const stats    = url.searchParams.get('stats') === 'true'
 
   // ?pass=2 — midday re-evaluation (compare morning picks against re-enriched data)
@@ -917,12 +950,13 @@ async function generateParlays(req: Request) {
 
   try {
     // Safety guard: abort if today's props haven't been enriched yet (enrich failed or hasn't run).
+    const day = etDayWindow(gameDate)
     const { count: scoredCount, error: countErr } = await adminClient
       .from('props')
       .select('id', { count: 'exact', head: true })
       .in('confidence_label', ['LOCK', 'PLAY'])
-      .gte('commence_time', `${gameDate}T00:00:00.000Z`)
-      .lt('commence_time', `${gameDate}T23:59:59.999Z`)
+      .gte('commence_time', day.start)
+      .lt('commence_time', day.end)
     if (countErr) logger.error('parlay: scored count query failed', { error: countErr.message })
     if ((scoredCount ?? 0) < 5) {
       console.warn(`[generate/parlay] aborted — only ${scoredCount ?? 0} scored props for ${gameDate}, enrichment may not have run yet`)
@@ -933,15 +967,33 @@ async function generateParlays(req: Request) {
       })
     }
 
-    // Always delete existing auto-generated parlays for the date and regenerate fresh.
     const { data: existing, error: existErr } = await adminClient
       .from('curated_parlays')
-      .select('id')
+      .select('id, legs')
       .eq('game_date', gameDate)
-      .in('parlay_type', ['value', 'combo', 'premium', 'jackpot'])
+      .in('parlay_type', [...PARLAY_TIERS])
       .eq('active', true)
     if (existErr) logger.error('parlay: load existing parlays failed', { error: existErr.message })
+    if (existing && existing.length > 0 && !force) {
+      const res = await handlePass2(gameDate)
+      return NextResponse.json({ ...(await res.json()), scoredCount }, { status: res.status })
+    }
+
+    // Build the new set first: a run that can't fill any parlay must not wipe the card.
+    const results = await generateCuratedParlays(gameDate)
+
     if (existing && existing.length > 0) {
+      const started = await loadStartedPlayers(gameDate)
+      const inPlay = existing.some((p) =>
+        ((p.legs as Array<Record<string, unknown>>) ?? []).some((l) => started.has(l.player_name as string)))
+      if (inPlay || results.length === 0) {
+        return NextResponse.json({
+          message: inPlay
+            ? 'Games under way, keeping the existing parlays'
+            : 'Not enough qualifying props to rebuild, keeping the existing parlays',
+          date: gameDate, scoredCount, saved: 0, kept: existing.length,
+        })
+      }
       const { error: delErr } = await adminClient.from('curated_parlays').delete().in('id', existing.map((r) => r.id))
       if (delErr) logger.error('parlay: delete existing parlays failed', { error: delErr.message })
     }
@@ -950,19 +1002,20 @@ async function generateParlays(req: Request) {
     const { error: annDelErr } = await adminClient.from('feed_announcements').delete().eq('game_date', gameDate)
     if (annDelErr) logger.error('parlay: delete announcements failed', { error: annDelErr.message })
 
-    const results = await generateCuratedParlays(gameDate)
-
     if (results.length === 0) {
+      const { error: lightErr } = await adminClient.from('feed_announcements').insert({
+        game_date: gameDate,
+        message: "Light slate today: not enough qualifying props to build parlays. We'll be back tomorrow with a full card.",
+        type: 'light_slate',
+      })
+      if (lightErr) logger.error('parlay: insert announcement failed', { error: lightErr.message })
       return NextResponse.json({
         message: 'Not enough qualifying props to build any parlay',
-        date: gameDate,
-        saved: 0,
+        date: gameDate, scoredCount, saved: 0,
       })
     }
 
-    const toInsert = results
-
-    const rows = toInsert.map((result) => ({
+    const rows = results.map((result) => ({
       title:          result.title,
       description:    result.description,
       parlay_type:    result.tier,
@@ -994,17 +1047,10 @@ async function generateParlays(req: Request) {
 
     // Generate feed announcements based on what we could/couldn't fill
     const announcements: { game_date: string; message: string; type: string }[] = []
-    const allTiers = ['value', 'combo', 'premium', 'jackpot'] as const
     const filledTiers = new Set(results.map((r) => r.tier))
-    const missingTiers = allTiers.filter((t) => !filledTiers.has(t))
+    const missingTiers = PARLAY_TIERS.filter((t) => !filledTiers.has(t))
 
-    if (results.length === 0) {
-      announcements.push({
-        game_date: gameDate,
-        message: "Light slate today — not enough qualifying props to build parlays. We'll be back tomorrow with a full card.",
-        type: 'light_slate',
-      })
-    } else if (missingTiers.length > 0 && results.length < 4) {
+    if (missingTiers.length > 0 && results.length < 4) {
       const tierNames: Record<string, string> = { value: '2-leg', combo: '3-leg', premium: '4-leg', jackpot: '5-leg' }
       const missingNames = missingTiers.map((t) => tierNames[t])
       const filled = results.length
@@ -1021,20 +1067,12 @@ async function generateParlays(req: Request) {
     }
 
     // Await streak generation so it completes before we return
-    const baseUrl = process.env.NEXT_PUBLIC_APP_URL
-      ?? (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000')
-    try {
-      const streakRes = await fetch(`${baseUrl}/api/feed/generate/streak?date=${gameDate}`, {
-        headers: internalAuthHeaders(),
-      })
-      if (!streakRes.ok) logger.warn('[generate/parlay] streak returned non-OK', { status: streakRes.status })
-    } catch (e) {
-      logger.error('[generate/parlay] streak generation failed', { err: String(e) })
-    }
+    await runStreak(gameDate, force ? '&force=true' : '')
 
     return NextResponse.json({
       message: `Generated and saved ${rows.length} curated parlay(s) for ${gameDate}`,
       date:    gameDate,
+      scoredCount,
       saved:   rows.length,
       parlays: data,
       announcements: announcements.length,

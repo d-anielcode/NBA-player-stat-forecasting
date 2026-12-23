@@ -136,7 +136,7 @@ def test_overnight_enrich_ok_without_spreads_but_midday_needs_them():
 def test_enrich_waits_and_retries_when_lock_is_held():
     good = {'enriched': 300, 'teamSources': {'roster': 100, 'logs': 0, 'none': 0}, 'espnSpreadsMatched': 8}
     replies = iter([(200, {'message': 'Enrichment already in progress', 'skipped': True}), (200, good)])
-    http = FakeHttp({'/api/enrich': lambda: next(replies)})
+    http = FakeHttp({'/api/enrich': lambda: next(replies), '/api/feed/generate/parlay': (200, {'kept': 4})})
     waits = []
     store = FakeStore(games_on=8, newest_defense=NOW.isoformat())
     rc = run_phase('midday', now=NOW, http=http, store=store, sleep=waits.append, python=lambda s: 0)
@@ -172,3 +172,38 @@ def test_stale_defense_is_rebuilt_from_box_scores_before_check():
     run(store=store)
     assert state['rebuilt'] == 1
     assert store.status('defense_fresh') == ['ok']
+
+
+def test_game_day_without_saved_picks_fails_run():
+    # Regression: the routes answered 200 "Not enough scored props" on most weeknights.
+    enriched = {'enriched': 300, 'teamSources': {'roster': 100, 'logs': 0, 'none': 0}}
+    empty = (200, {'message': 'Not enough scored props', 'scoredCount': 0})
+    http = FakeHttp({'/api/enrich': (200, enriched), '/api/feed/generate/parlay': empty,
+                     '/api/feed/generate/streak': (200, {'saved': 1})})
+    store = FakeStore(games_on=8, newest_defense=NOW.isoformat())
+    assert run(http=http, store=store) == 1
+    assert store.status('parlay') == ['failed'] and store.status('streak') == ['ok']
+
+
+def test_games_on_reads_past_the_row_cap(monkeypatch):
+    from pipeline import store as st
+    rows = [{'game_id': f'g{i // 300}'} for i in range(1500)]
+    class R:
+        def __init__(self, body): self.body = body
+        def raise_for_status(self): pass
+        def json(self): return self.body
+    def fake_get(url, **k):
+        off = int(url.split('offset=')[1])
+        return R(rows[off:off + 1000])
+    monkeypatch.setattr(st.requests, 'get', fake_get)
+    assert st.Store('http://x', 'k').games_on('2026-12-23') == 5
+
+
+def test_regrade_covers_each_day_and_reports_failures():
+    from pipeline.regrade import regrade
+    http = FakeHttp({'/api/results': (500, {'error': 'boom'})})
+    failures = regrade(http, '2026-11-30', '2026-12-01')
+    assert http.calls == ['/api/grade?date=2026-11-30', '/api/results?force=true&date=2026-11-30',
+                          '/api/grade?date=2026-12-01', '/api/results?force=true&date=2026-12-01',
+                          '/api/performance-snapshot']
+    assert len(failures) == 2

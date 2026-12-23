@@ -8,7 +8,7 @@
 // is unreachable, those factors simply default to 0.50 (neutral).
 
 import { NextResponse } from 'next/server'
-import { supabase, safeQuery } from '@/lib/supabase'
+import { supabase, safeQuery, paginatedSelect } from '@/lib/supabase'
 import { TEAM_ABBR, normalizeTeamAbbr } from '@/lib/team-abbr'
 import { fetchEspnSpreads } from '@/lib/espn-odds'
 import { fetchEspnRosters, resolvePlayerTeam } from '@/lib/rosters'
@@ -78,7 +78,7 @@ async function fetchEspnInjuries(): Promise<Map<string, EspnInjury>> {
       else if (rawStatus.includes('question')) status = 'questionable'
       else continue  // probable / day-to-day → treat as active, skip
 
-      map.set(name, { playerName: name, teamAbbr: team, status })
+      map.set(normalizePlayerName(name), { playerName: name, teamAbbr: team, status })
     }
   } catch {
     // ESPN unreachable — return empty map, all players treated as active
@@ -186,6 +186,7 @@ async function runEnrichment(force = false) {
         .from('props')
         .select('id, confidence_score')
         .not('confidence_score', 'is', null)
+        .order('id')
         .range(snapFrom, snapFrom + 999)
       if (!page || page.length === 0) break
       for (const row of page) prevScoreMap.set(row.id, Number(row.confidence_score))
@@ -215,6 +216,7 @@ async function runEnrichment(force = false) {
       .from('props')
       .select('*')
       .is('confidence_score', null)
+      .order('id')
       .range(from, from + PAGE - 1)
     if (pageError) throw new Error(`Supabase read error: ${pageError.message}`)
     if (!page || page.length === 0) break
@@ -267,23 +269,20 @@ async function runEnrichment(force = false) {
   // Previously sequential — now runs everything concurrently to fit Hobby 60s limit.
   console.log(`[/api/enrich] Fetching all data in parallel for ${uniqueNames.length} players...`)
 
+  // Names go in the URL, so ask for them in chunks; the chunks load side by side.
   async function loadPagedGameLogs(): Promise<Record<string, unknown>[]> {
-    const rows: Record<string, unknown>[] = []
-    let from = 0
-    const PAGE = 1000  // Supabase caps at 1000 rows/response; PAGE=2000 caused early exit
-    while (true) {
-      const { data: page, error } = await supabase
+    const chunks: string[][] = []
+    for (let i = 0; i < logLookupNames.length; i += 150) chunks.push(logLookupNames.slice(i, i + 150))
+    const pages = await Promise.all(chunks.map((names) => paginatedSelect<Record<string, unknown>>(
+      (from, to) => supabase
         .from('player_game_logs').select('*')
-        .in('player_name', logLookupNames)
+        .in('player_name', names)
         .order('game_date', { ascending: false })
-        .range(from, from + PAGE - 1)
-      if (error) { console.error('[/api/enrich] game log error:', error.message); break }
-      if (!page || page.length === 0) break
-      rows.push(...page)
-      if (page.length < PAGE) break
-      from += PAGE
-    }
-    return rows
+        .order('id')  // tie-break: without it, pages can skip or repeat rows
+        .range(from, to),
+      { context: 'game logs' },
+    )))
+    return pages.flat().sort((a, b) => String(b.game_date).localeCompare(String(a.game_date)))
   }
 
   async function loadPagedHistLines(): Promise<Record<string, unknown>[]> {
@@ -296,6 +295,7 @@ async function runEnrichment(force = false) {
           .from('historical_prop_lines')
           .select('player_name, stat_type, direction, line, game_date')
           .in('player_name', uniqueNames)
+          .order('id')
           .range(from, from + PAGE - 1),
         'load paged hist lines'
       )
@@ -320,6 +320,7 @@ async function runEnrichment(force = false) {
           .from('prop_history')
           .select('player_name, stat_type, direction, odds, game_date')
           .in('game_date', gameDates)
+          .order('id')
           .range(from, from + PAGE - 1),
         'load morning odds (paged)'
       )
@@ -338,6 +339,22 @@ async function runEnrichment(force = false) {
   // Compute trailing 30-day over hit rate per stat type for calibration gate
   const minGradeDate = new Date(Date.now() - 30 * 86400000)
     .toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+
+  // Counted in the database: 30 days is ~40k grades, far past the 1000-row read cap.
+  async function loadHitRates(since: string) {
+    const count = async (stat: string, direction: string, hit: boolean) => {
+      const { count: n, error } = await supabase.from('prop_grades')
+        .select('id', { count: 'exact', head: true })
+        .gte('game_date', since).eq('stat_type', stat).eq('direction', direction).eq('hit', hit)
+      if (error) throw new Error(`prop_grades count: ${error.message}`)
+      return n ?? 0
+    }
+    const stats = ['points', 'rebounds', 'assists', 'steals', 'blocks', 'three_pointers', 'pra']
+    return Promise.all(stats.flatMap((stat_type) => (['over', 'under'] as const).map(async (direction) => {
+      const [hits, misses] = await Promise.all([count(stat_type, direction, true), count(stat_type, direction, false)])
+      return { stat_type, direction, hits, total: hits + misses }
+    })))
+  }
 
   // Wrap non-essential queries so a single failure (e.g., missing table, Supabase blip)
   // doesn't kill the entire enrichment.  Game logs are critical and allowed to throw.
@@ -369,8 +386,8 @@ async function runEnrichment(force = false) {
     soft(loadPagedHistLines(), [], 'hist lines'),
     soft(safeQuery(supabase.from('team_defense_stats').select('*'), 'load team_defense_stats'), [], 'defense stats'),
     soft(safeQuery(supabase.from('team_defense_vs_position').select('*'), 'load team_defense_vs_position'), [], 'dvp stats'),
-    soft(safeQuery(supabase.from('player_season_stats').select('*'), 'load player_season_stats'), [], 'season stats'),
-    soft(safeQuery(supabase.from('player_line_bias').select('player_name, stat_type, hit_rate, median_ratio, sample_count'), 'load player_line_bias'), [], 'player bias'),
+    soft(paginatedSelect((from, to) => supabase.from('player_season_stats').select('*').order('id').range(from, to), { context: 'load player_season_stats' }), [], 'season stats'),
+    soft(paginatedSelect((from, to) => supabase.from('player_line_bias').select('player_name, stat_type, hit_rate, median_ratio, sample_count').order('id').range(from, to), { context: 'load player_line_bias' }), [], 'player bias'),
     soft(safeQuery(supabase.from('opponent_stat_leaks').select('opponent_team, stat_type, over_hit_rate, median_ratio, sample_count'), 'load opponent_stat_leaks'), [], 'opponent leaks'),
     soft(safeQuery(supabase.from('player_positions').select('player_name, position_group'), 'load player_positions'), [], 'player positions'),
     soft(loadMorningOdds(), new Map(), 'morning odds'),
@@ -378,7 +395,7 @@ async function runEnrichment(force = false) {
     fetchEspnInjuries(),                                                                          // already has internal try/catch
     fetchYesterdayTeams(),                                                                        // already has internal try/catch
     soft(safeQuery(supabase.from('sim_3pm').select('player_name, opponent, p_over, p_under, sim_mean, sim_std').eq('game_date', new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })), 'load sim_3pm'), [], 'sim 3pm'),
-    soft(safeQuery(supabase.from('prop_grades').select('stat_type, direction, hit').gte('game_date', minGradeDate).not('hit', 'is', null), 'load calibration grades'), [], 'calibration grades'),
+    soft(loadHitRates(minGradeDate), [], 'calibration grades'),
     fetchEspnRosters(),                                                                           // never throws; empty map -> game-log fallback
   ])
 
@@ -388,16 +405,8 @@ async function runEnrichment(force = false) {
   {
     const overTally  = new Map<string, { hits: number; total: number }>()
     const underTally = new Map<string, { hits: number; total: number }>()
-    for (const row of calibrationRows) {
-      const r = row as Record<string, unknown>
-      const st = r.stat_type as string
-      const dir = r.direction as string
-      const tally = dir === 'over' ? overTally : dir === 'under' ? underTally : null
-      if (!tally) continue
-      if (!tally.has(st)) tally.set(st, { hits: 0, total: 0 })
-      const t = tally.get(st)!
-      t.total++
-      if (r.hit === true) t.hits++
+    for (const r of calibrationRows) {
+      (r.direction === 'over' ? overTally : underTally).set(r.stat_type, { hits: r.hits, total: r.total })
     }
     for (const [st, { hits, total }] of overTally) {
       if (total >= 20) overHitRates.set(st, hits / total)
@@ -503,7 +512,7 @@ async function runEnrichment(force = false) {
 
   const biasMap = new Map<string, PlayerLineBias>()
   for (const row of biasRows ?? []) {
-    biasMap.set(`${row.player_name}|${row.stat_type}`, {
+    biasMap.set(`${normalizePlayerName(row.player_name as string)}|${row.stat_type}`, {
       hit_rate:     Number(row.hit_rate),
       median_ratio: Number(row.median_ratio),
       sample_count: Number(row.sample_count),
@@ -523,7 +532,7 @@ async function runEnrichment(force = false) {
   const positionMap = new Map<string, 'guard' | 'forward' | 'center'>()
   for (const row of positionRows ?? []) {
     if (row.player_name && row.position_group) {
-      positionMap.set(row.player_name as string, row.position_group as 'guard' | 'forward' | 'center')
+      positionMap.set(normalizePlayerName(row.player_name as string), row.position_group as 'guard' | 'forward' | 'center')
     }
   }
   console.log(`[/api/enrich] Player positions loaded: ${positionMap.size} players`)
@@ -550,7 +559,7 @@ async function runEnrichment(force = false) {
   // Build 3PM simulation map: "player_name|opponent" → SimThreePm
   const simMap = new Map<string, SimThreePm>()
   for (const row of simRows ?? []) {
-    simMap.set(`${row.player_name}|${row.opponent}`, {
+    simMap.set(`${normalizePlayerName(row.player_name as string)}|${row.opponent}`, {
       p_over:   Number(row.p_over),
       p_under:  Number(row.p_under),
       sim_mean: Number(row.sim_mean),
@@ -621,7 +630,7 @@ async function runEnrichment(force = false) {
     const gameTotal = gameOdds?.total  ?? null
 
     // Player's own injury status
-    const injuryEntry = injuryMap.get(prop.player_name)
+    const injuryEntry = injuryMap.get(normalizePlayerName(prop.player_name))
     const playerStatus = injuryEntry?.status ?? 'active'
 
     // Injured teammates: other prop-listed players on same team who are in injury report
@@ -631,7 +640,7 @@ async function runEnrichment(force = false) {
         .filter((name) => name !== prop.player_name)
 
       for (const tName of teammates) {
-        const tInjury = injuryMap.get(tName)
+        const tInjury = injuryMap.get(normalizePlayerName(tName))
         if (!tInjury || tInjury.status === 'active') continue
         // Impact = 1 / (total prop players on team) — spreads the "vacated usage" equally
         const teamSize = Math.max(teammates.length + 1, 1)
@@ -659,7 +668,7 @@ async function runEnrichment(force = false) {
       : null
 
     const playerSeasonStats = seasonMap.get(normalizePlayerName(prop.player_name)) ?? null
-    const playerPosition    = positionMap.get(prop.player_name) ?? inferPlayerPosition(playerSeasonStats)
+    const playerPosition    = positionMap.get(normalizePlayerName(prop.player_name)) ?? inferPlayerPosition(playerSeasonStats)
     const dvpStats          = opponentAbbr ? (dvpMap.get(opponentAbbr) ?? null) : null
     const opponentOnB2B     = opponentAbbr ? yesterdayTeams.has(opponentAbbr) : false
     const homePace          = homeAbbr ? (defMap.get(homeAbbr)?.pace ?? null) : null
@@ -675,7 +684,7 @@ async function runEnrichment(force = false) {
       injuredTeammates,
       seasonStats:      playerSeasonStats,
       historicalLines:  histMap.get(prop.player_name)  ?? [],
-      playerBias:       biasMap.get(`${prop.player_name}|${prop.stat_type}`) ?? null,
+      playerBias:       biasMap.get(`${normalizePlayerName(prop.player_name)}|${prop.stat_type}`) ?? null,
       opponentLeak:     opponentAbbr ? (leakMap.get(`${opponentAbbr}|${prop.stat_type}`) ?? null) : null,
       lineMovementDelta,
       oddsMovementDelta,
@@ -685,7 +694,7 @@ async function runEnrichment(force = false) {
       homePace,
       awayPace,
       simThreePm:     prop.stat_type === 'three_pointers' && opponentAbbr
-                        ? (simMap.get(`${prop.player_name}|${opponentAbbr}`) ?? null)
+                        ? (simMap.get(`${normalizePlayerName(prop.player_name)}|${opponentAbbr}`) ?? null)
                         : null,
       overHitRates,
       underHitRates,
@@ -731,6 +740,7 @@ async function runEnrichment(force = false) {
       .from('prop_alts')
       .select('*')
       .is('confidence_score', null)
+      .order('id')
       .range(altFrom, altFrom + PAGE - 1)
     if (!page || page.length === 0) break
     altRows.push(...page)
@@ -776,18 +786,18 @@ async function runEnrichment(force = false) {
       const altGameOdds   = spreadKey ? (spreadMap.get(spreadKey) ?? null) : null
       const spread        = altGameOdds?.spread ?? null
       const gameTotal     = altGameOdds?.total  ?? null
-      const playerStatus  = injuryMap.get(pseudoProp.player_name)?.status ?? 'active'
+      const playerStatus  = injuryMap.get(normalizePlayerName(pseudoProp.player_name))?.status ?? 'active'
       const injuredTeammates: InjuredTeammate[] = []
       if (playerTeamAbbr) {
         const teammates = (teamToPropPlayers.get(playerTeamAbbr) ?? []).filter((n) => n !== pseudoProp.player_name)
         for (const tName of teammates) {
-          const tInjury = injuryMap.get(tName)
+          const tInjury = injuryMap.get(normalizePlayerName(tName))
           if (!tInjury || tInjury.status === 'active') continue
           injuredTeammates.push({ name: tName, status: tInjury.status, impactScore: 1 / Math.max(teammates.length + 1, 1) })
         }
       }
       const altSeasonStats = seasonMap.get(normalizePlayerName(pseudoProp.player_name)) ?? null
-      const altPosition    = positionMap.get(pseudoProp.player_name) ?? inferPlayerPosition(altSeasonStats)
+      const altPosition    = positionMap.get(normalizePlayerName(pseudoProp.player_name)) ?? inferPlayerPosition(altSeasonStats)
       const altDvpStats    = opponentAbbr ? (dvpMap.get(opponentAbbr) ?? null) : null
       const altB2B         = opponentAbbr ? yesterdayTeams.has(opponentAbbr) : false
       const altHomeAbbr    = pseudoProp.home_team ? (TEAM_ABBR[pseudoProp.home_team] ?? null) : null
@@ -798,7 +808,7 @@ async function runEnrichment(force = false) {
       const ctx: ScoringContext = {
         defStats, isHome, opponentAbbr, spread, gameTotal, playerStatus, injuredTeammates,
         seasonStats:    altSeasonStats,
-        playerBias:     biasMap.get(`${pseudoProp.player_name}|${pseudoProp.stat_type}`) ?? null,
+        playerBias:     biasMap.get(`${normalizePlayerName(pseudoProp.player_name)}|${pseudoProp.stat_type}`) ?? null,
         opponentLeak:   opponentAbbr ? (leakMap.get(`${opponentAbbr}|${pseudoProp.stat_type}`) ?? null) : null,
         dvpStats:       altDvpStats,
         playerPosition: altPosition,
@@ -806,7 +816,7 @@ async function runEnrichment(force = false) {
         homePace:       altHomePace,
         awayPace:       altAwayPace,
         simThreePm:     pseudoProp.stat_type === 'three_pointers' && opponentAbbr
-                          ? (simMap.get(`${pseudoProp.player_name}|${opponentAbbr}`) ?? null)
+                          ? (simMap.get(`${normalizePlayerName(pseudoProp.player_name)}|${opponentAbbr}`) ?? null)
                           : null,
       }
       const scored = scoreProps(pseudoProp, logs, null, ctx)
@@ -895,17 +905,8 @@ async function runEnrichment(force = false) {
     if (pickErr) logger.warn('[/api/enrich] pick_log insert failed', { error: pickErr.message })
   }
 
-  // Auto-generate curated parlay for the game date (idempotent — skips if one already exists)
-  // Derive game date from enriched props so tomorrow's props generate correctly
-  const parlayGameDate = (historyRows[0]?.game_date as string | undefined) ?? fallbackDate
-  try {
-    const baseUrl = process.env.NEXT_PUBLIC_SITE_URL
-      ?? (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000')
-    const parlayRes = await fetch(`${baseUrl}/api/feed/generate/parlay?date=${parlayGameDate}`, { method: 'POST' })
-    if (!parlayRes.ok) logger.warn('[/api/enrich] parlay generation returned non-OK', { status: parlayRes.status })
-  } catch (e) {
-    logger.error('[/api/enrich] parlay generation failed', { err: String(e) })
-  }
+  // Parlays are generated by the pipeline's own parlay step, not here: a call from
+  // every enrich would undo the midday pass-2 swaps.
 
   const injuredCount = [...injuryMap.values()].filter((i) => i.status !== 'active').length
 

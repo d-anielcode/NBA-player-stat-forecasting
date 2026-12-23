@@ -8,7 +8,8 @@
 // GET: Returns the last 14 days of stored results for display.
 
 import { NextResponse } from 'next/server'
-import { supabase } from '@/lib/supabase'
+import { supabase, paginatedSelect } from '@/lib/supabase'
+import { logKey } from '@/lib/parlay-grade'
 import type { Prop, StatType } from '@/types'
 import { requireCronAuth } from '@/lib/api-auth'
 import { logger } from '@/lib/logger'
@@ -77,20 +78,21 @@ async function calculateResults(forDate: string) {
 
   // 2. Load relevant game logs — filter by the specific dates we care about
   //    (avoids loading full-season history and hitting the 1000-row Supabase limit)
-  const playerNames = [...new Set(props.map((p) => p.player_name))]
   const gameDates   = [...dateGroups.keys()]
-  const { data: logsRaw } = await supabase
-    .from('player_game_logs')
-    .select('player_name, game_date, points, rebounds, assists, steals, blocks, fg3m, pra, minutes')
-    .in('player_name', playerNames)
-    .in('game_date', gameDates)
-    .order('game_date', { ascending: false })
+  const logsRaw = await paginatedSelect<Record<string, unknown>>(
+    (from, to) => supabase
+      .from('player_game_logs')
+      .select('player_name, game_date, points, rebounds, assists, steals, blocks, fg3m, pra, minutes')
+      .in('game_date', gameDates)
+      .order('id')
+      .range(from, to),
+    { context: 'results: game logs' },
+  )
 
-  // Index logs by player_name + game_date
+  // Index logs by canonical player name + date (props and logs spell names differently)
   const logIndex = new Map<string, Record<string, number>>()
-  for (const log of logsRaw ?? []) {
-    const key = `${log.player_name}|${log.game_date}`
-    logIndex.set(key, log as Record<string, number>)
+  for (const log of logsRaw) {
+    logIndex.set(logKey(log.player_name as string, log.game_date as string), log as Record<string, number>)
   }
 
   const rowsToUpsert: Array<{
@@ -125,8 +127,7 @@ async function calculateResults(forDate: string) {
       const label = prop.confidence_label as string
       if (!tiers[label]) continue
 
-      const logKey = `${prop.player_name}|${gameDate}`
-      const log = logIndex.get(logKey)
+      const log = logIndex.get(logKey(prop.player_name, gameDate))
       if (!log) continue  // no game log for this player on this date = skip
 
       // Skip if player didn't really play (< 5 minutes)

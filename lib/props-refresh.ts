@@ -1,7 +1,7 @@
 // League-parameterized props fetch/cache. /api/props (NBA) and /api/props/wnba
 // both call handlePropsRequest with their league config — one implementation.
 import { NextResponse } from 'next/server'
-import { supabase, isCacheStale, safeQuery } from '@/lib/supabase'
+import { supabase, isCacheStale, paginatedSelect } from '@/lib/supabase'
 import { fetchTodaysNBAEvents, fetchTodaysWNBAEvents, fetchAllPropsForEvents, type NBAEvent } from '@/lib/odds-api'
 import { requireCronAuth } from '@/lib/api-auth'
 import { logger } from '@/lib/logger'
@@ -67,13 +67,13 @@ async function fetchAndCacheFreshProps(cfg: LeaguePropConfig): Promise<Prop[]> {
 
     // NBA snapshots only enriched props; WNBA props are unscored, so snapshot all
     // of them (snapshotUnscored) — grading is score-independent and needs history.
-    const snapQuery = cfg.snapshotUnscored
-      ? supabase.from(cfg.propsTable).select('*')
-      : supabase.from(cfg.propsTable).select('*').not('confidence_label', 'is', null)
-    const existing = await safeQuery(snapQuery, 'snapshot existing props')
+    const existing = await paginatedSelect<Record<string, unknown>>((from, to) => {
+      const q = supabase.from(cfg.propsTable).select('*')
+      return (cfg.snapshotUnscored ? q : q.not('confidence_label', 'is', null)).order('id').range(from, to)
+    }, { context: 'snapshot existing props' })
     if (existing.length > 0) {
       const fallbackDate = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
-      const historyRows = existing.map((p: Record<string, unknown>) => {
+      const historyRows = existing.map((p) => {
         const gameDate = p.commence_time
           ? new Date(p.commence_time as string).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
           : fallbackDate
@@ -97,14 +97,16 @@ async function fetchAndCacheFreshProps(cfg: LeaguePropConfig): Promise<Prop[]> {
       console.log(`[/api/props ${cfg.league}] Snapshotted ${saved}/${existing.length} props to ${cfg.historyTable} for ${dates}`)
     }
 
-    const prevLines = await safeQuery(
-      supabase.from(cfg.propsTable).select('player_name, stat_type, direction, line, opening_line'),
-      'load prev opening lines'
+    const prevLines = await paginatedSelect<Record<string, unknown>>(
+      (from, to) => supabase.from(cfg.propsTable)
+        .select('player_name, stat_type, direction, line, opening_line')
+        .order('id').range(from, to),
+      { context: 'load prev opening lines' }
     )
     const openingLineMap = new Map<string, number>()
     for (const row of prevLines) {
       const key = `${row.player_name}|${row.stat_type}|${row.direction}`
-      openingLineMap.set(key, Number((row as Record<string, unknown>).opening_line ?? row.line))
+      openingLineMap.set(key, Number(row.opening_line ?? row.line))
     }
 
     const BATCH = 500
@@ -165,12 +167,16 @@ export async function handlePropsRequest(req: Request, cfg: LeaguePropConfig) {
   try {
     const forceRefresh = new URL(req.url).searchParams.get('refresh') === 'true'
 
-    const { data: cached, error: cacheError } = await supabase
-      .from(cfg.propsTable)
-      .select('*')
-      .order('confidence_score', { ascending: false, nullsFirst: false })
-
-    const cachedProps = (cached ?? []) as Prop[]
+    let cacheError: unknown = null
+    const cachedProps = await paginatedSelect<Prop>(
+      (from, to) => supabase
+        .from(cfg.propsTable)
+        .select('*')
+        .order('confidence_score', { ascending: false, nullsFirst: false })
+        .order('id')
+        .range(from, to),
+      { context: 'load cached props' },
+    ).catch((e) => { cacheError = e; return [] as Prop[] })
 
     const shouldRefresh =
       forceRefresh ||
