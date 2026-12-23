@@ -34,6 +34,7 @@ except FileNotFoundError:
 
 import requests
 import numpy as np
+from tier_thresholds import is_raw_score
 
 SUPABASE_URL = (os.environ.get('NEXT_PUBLIC_SUPABASE_URL') or env.get('NEXT_PUBLIC_SUPABASE_URL', '')).strip('"').strip("'")
 SUPABASE_KEY = (os.environ.get('SUPABASE_SERVICE_KEY') or env.get('SUPABASE_SERVICE_KEY', '')).strip('"').strip("'")
@@ -729,7 +730,7 @@ if __name__ == '__main__':
     cutoff = (datetime.now(timezone.utc) - timedelta(days=args.days)).strftime('%Y-%m-%d')
     print(f"\n[1/5] Loading prop_grades since {cutoff}...")
     grades = sb_get_all('prop_grades', f'game_date=gte.{cutoff}&order=game_date.asc')
-    grades = [g for g in grades if g.get('hit') is not None]
+    grades = [g for g in grades if g.get('hit') is not None and is_raw_score(g)]
     if len(grades) < 200:
         print(f"  Only {len(grades)} grades -- need 200+. Exiting.")
         sys.exit(0)

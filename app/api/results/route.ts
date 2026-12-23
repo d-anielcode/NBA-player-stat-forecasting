@@ -13,6 +13,7 @@ import { logKey } from '@/lib/parlay-grade'
 import type { Prop, StatType } from '@/types'
 import { requireCronAuth } from '@/lib/api-auth'
 import { logger } from '@/lib/logger'
+import { strongerProp } from '@/lib/dedup'
 import { recentCompletedGameDates } from '@/lib/results-dates'
 import { expireResultsCache } from '@/lib/cache-tags'
 
@@ -111,7 +112,7 @@ async function calculateResults(forDate: string) {
     for (const p of dateProps) {
       const key = `${p.player_name}|${p.stat_type}|${p.line}|${p.direction}`
       const ex = best.get(key)
-      if (!ex || (p.confidence_score ?? 0) > (ex.confidence_score ?? 0)) best.set(key, p)
+      if (!ex || strongerProp(p, ex) < 0) best.set(key, p)
     }
     const dedupedProps = [...best.values()]
 

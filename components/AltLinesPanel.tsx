@@ -2,7 +2,6 @@
 
 import { useState } from 'react'
 import type { AltLine } from '@/types'
-import { calibratedPct } from '@/lib/calibration'
 
 function impliedProb(odds: number): number {
   if (odds < 0) return Math.abs(odds) / (Math.abs(odds) + 100)
@@ -17,13 +16,9 @@ interface Props {
   mainLine:  number
   altLines:  AltLine[]
   direction: 'over' | 'under'
-  /** Parent's stat type — required for per-stat calibration on alt-line scores.
-   *  Without this the chip renders the global-curve calibration, which can be
-   *  10+ pts off for stats like rebounds (90% calibrated at raw 75) vs 3PM (61%). */
-  statType:  string
 }
 
-export default function AltLinesPanel({ mainLine, altLines, direction, statType }: Props) {
+export default function AltLinesPanel({ mainLine, altLines, direction }: Props) {
   const [open, setOpen] = useState(false)
 
   if (altLines.length === 0) return null
@@ -54,14 +49,14 @@ export default function AltLinesPanel({ mainLine, altLines, direction, statType 
 
       {open && (
         <div className="mt-2 rounded-xl border border-white/[0.07] bg-white/[0.03] overflow-hidden px-3 py-2 flex flex-col gap-1">
-          {sorted.map((alt, i) => <AltRow key={i} alt={alt} mainLine={mainLine} mainDir={direction} statType={statType} />)}
+          {sorted.map((alt, i) => <AltRow key={i} alt={alt} mainLine={mainLine} mainDir={direction} />)}
         </div>
       )}
     </div>
   )
 }
 
-function AltRow({ alt, mainLine, mainDir, statType }: { alt: AltLine; mainLine: number; mainDir: 'over' | 'under'; statType: string }) {
+function AltRow({ alt, mainLine, mainDir }: { alt: AltLine; mainLine: number; mainDir: 'over' | 'under' }) {
   const prob    = alt.odds != null ? impliedProb(alt.odds) : null
   const probPct = prob != null ? Math.round(prob * 100) : null
   const probColor = probPct == null ? 'text-white/30'
@@ -79,11 +74,6 @@ function AltRow({ alt, mainLine, mainDir, statType }: { alt: AltLine; mainLine: 
       ? (mainDir === 'over' ? alt.line > mainLine : alt.line < mainLine)
       : false
 
-  const confColor = alt.confidence_label === 'LOCK' ? 'text-[var(--color-lock)]'
-    : alt.confidence_label === 'PLAY' ? 'text-[var(--color-play)]'
-    : alt.confidence_label === 'LEAN' ? 'text-[#3B82F6]'
-    : alt.confidence_label === 'FADE' ? 'text-red-400'
-    : 'text-white/30'
 
   return (
     <div className="flex items-center justify-between gap-3 text-xs">
@@ -96,12 +86,6 @@ function AltRow({ alt, mainLine, mainDir, statType }: { alt: AltLine; mainLine: 
         {riskier && <span title="Alternate line that is harder to hit than the main line (higher payout)" className="text-[9px] text-red-400/60">riskier</span>}
       </div>
       <div className="flex items-center gap-3">
-        {alt.confidence_score != null && (
-          <span className={`text-[10px] font-semibold ${confColor}`}>
-            {calibratedPct(alt.confidence_score, statType) ?? Math.round(alt.confidence_score)}
-            {alt.confidence_label && <span className="font-normal text-white/30 ml-0.5">{alt.confidence_label[0]}</span>}
-          </span>
-        )}
         {alt.odds != null && (
           <span className={`font-mono text-[11px] ${alt.odds > 0 ? 'text-emerald-400/80' : 'text-white/45'}`}>
             {fmtOdds(alt.odds)}

@@ -1,12 +1,11 @@
 'use client'
 
-import React, { useState, useMemo } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ConfidenceBadge } from './ConfidenceBadge'
 import AltLinesPanel from './AltLinesPanel'
 import { PropReasonChips } from './PropReasonChips'
 import { LineupBadge } from './LineupBadge'
-import { calibratedPct } from '@/lib/calibration'
 import { lineupBadgeFor } from '@/lib/lineups'
 import { TEAM_ABBR } from '@/lib/team-abbr'
 import type { AltLine, PropWithAlts, StatType, ConfidenceLabel } from '@/types'
@@ -87,7 +86,7 @@ function fmtOdds(odds: number): string {
   return odds > 0 ? `+${odds}` : `${odds}`
 }
 
-function AltLineChip({ alt, mainLine, mainDir, statType }: { alt: AltLine; mainLine: number; mainDir: 'over' | 'under'; statType: string }) {
+function AltLineChip({ alt, mainLine, mainDir }: { alt: AltLine; mainLine: number; mainDir: 'over' | 'under' }) {
   const prob    = alt.odds != null ? impliedProb(alt.odds) : null
   const probPct = prob != null ? Math.round(prob * 100) : null
   const probColor = probPct == null ? 'text-[var(--text-tertiary)]'
@@ -96,11 +95,6 @@ function AltLineChip({ alt, mainLine, mainDir, statType }: { alt: AltLine; mainL
     : 'text-[#FF4757]'
   const safer   = alt.direction === mainDir && (mainDir === 'over' ? alt.line < mainLine : alt.line > mainLine)
   const riskier = alt.direction === mainDir && (mainDir === 'over' ? alt.line > mainLine : alt.line < mainLine)
-  const confColor = alt.confidence_label === 'LOCK' ? 'text-[#00D68F]'
-    : alt.confidence_label === 'PLAY' ? 'text-[#FFB800]'
-    : alt.confidence_label === 'LEAN' ? 'text-[#3B82F6]'
-    : alt.confidence_label === 'FADE' ? 'text-[#FF4757]'
-    : 'text-[var(--text-tertiary)]'
 
   return (
     <div className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-default)] text-xs">
@@ -110,12 +104,6 @@ function AltLineChip({ alt, mainLine, mainDir, statType }: { alt: AltLine; mainL
       </span>
       {safer   && <span title="Alternate line that is easier to hit than the main line (lower payout)" className="text-[9px] text-[#00D68F]/60">safer</span>}
       {riskier && <span title="Alternate line that is harder to hit than the main line (higher payout)" className="text-[9px] text-[#FF4757]/60">riskier</span>}
-      {alt.confidence_score != null && (
-        <span className={`text-[10px] font-semibold ${confColor}`}>
-          {calibratedPct(alt.confidence_score, statType) ?? Math.round(alt.confidence_score)}
-          {alt.confidence_label && <span className="font-normal text-[var(--text-tertiary)] ml-0.5">{alt.confidence_label[0]}</span>}
-        </span>
-      )}
       {alt.odds != null && (
         <span className={`font-mono ${alt.odds > 0 ? 'text-[#00D68F]/80' : 'text-[var(--text-secondary)]'}`}>
           {fmtOdds(alt.odds)}
@@ -155,6 +143,8 @@ function ConfidencePill({ label, active, onClick }: { label: ConfidenceLabel; ac
     </button>
   )
 }
+
+const ROWS_PER_PAGE = 60
 
 // ── Main component ───────────────────────────────────────────────────────────
 
@@ -205,6 +195,23 @@ export function PropsTable({
       return true
     })
   }, [props, search, statFilter, labelFilter, directionFilter, gameFilter])
+
+  // Draw rows as they're scrolled to; a full slate is ~1,800. Any filter change starts over.
+  const filterKey = [search, statFilter, labelFilter, directionFilter, gameFilter].join('|')
+  const [drawn, setDrawn] = useState({ key: filterKey, count: ROWS_PER_PAGE })
+  const count = drawn.key === filterKey ? drawn.count : ROWS_PER_PAGE
+  const visible = filtered.slice(0, count)
+  const hasMore = visible.length < filtered.length
+  const endRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = endRef.current
+    if (!el || !hasMore) return
+    const io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) setDrawn({ key: filterKey, count: count + ROWS_PER_PAGE })
+    }, { rootMargin: '800px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [filterKey, count, hasMore])
 
   return (
     <div className="flex flex-col gap-4">
@@ -359,7 +366,7 @@ export function PropsTable({
       <div className="sm:hidden flex flex-col gap-2">
         {filtered.length === 0 ? (
           <div className="py-16 text-center text-[var(--text-secondary)] rounded-2xl border border-dashed border-[var(--border-default)]">No props match your filters.</div>
-        ) : filtered.map((prop, i) => (
+        ) : visible.map((prop, i) => (
           <div key={`${prop.id}-${prop.stat_type}-${prop.line}-${i}`} className={`min-h-[44px] px-4 py-3 rounded-xl border border-white/[0.07] bg-[var(--bg-surface)] ${TIER_ACCENT[prop.confidence_label ?? ''] ?? ''}`}>
             <div className="flex items-center justify-between gap-2 mb-1">
               <div className="flex items-center gap-1.5 min-w-0">
@@ -386,12 +393,13 @@ export function PropsTable({
                 <span className="font-mono text-foreground">{prop.line}</span>
                 <LineMovement opening={prop.opening_line} current={prop.line} />{' '}
                 <span className="font-semibold">{STAT_LABELS[prop.stat_type] ?? prop.stat_type}</span>
+                {prop.odds != null && <span className="font-mono text-[var(--text-tertiary)]"> {fmtOdds(prop.odds)}</span>}
               </span>
               <SharpMoneyBadge opening={prop.opening_line} current={prop.line} direction={prop.direction} />
             </div>
             <PropReasonChips reason={prop.confidence_reason} max={4} />
             {prop.altLines && prop.altLines.length > 0 && (
-              <AltLinesPanel mainLine={prop.line} altLines={prop.altLines} direction={prop.direction} statType={prop.stat_type} />
+              <AltLinesPanel mainLine={prop.line} altLines={prop.altLines} direction={prop.direction} />
             )}
           </div>
         ))}
@@ -411,7 +419,7 @@ export function PropsTable({
             </tr>
           </thead>
           <tbody>
-            {filtered.map((prop, i) => {
+            {visible.map((prop, i) => {
               const rowKey = `${prop.id}-${prop.stat_type}-${prop.line}-${i}`
               const isOpen = expandedId === rowKey
               const hasAlts = (prop.altLines?.length ?? 0) > 0
@@ -451,6 +459,9 @@ export function PropsTable({
                           </svg>
                         )}
                       </div>
+                      {prop.odds != null && (
+                        <div className="text-[11px] font-mono text-[var(--text-secondary)] text-right" title={prop.sportsbook ?? undefined}>{fmtOdds(prop.odds)}</div>
+                      )}
                       {hasAlts && (
                         <div className="text-[10px] text-[var(--text-tertiary)] text-right mt-0.5">
                           {prop.altLines!.length} alt{prop.altLines!.length !== 1 ? 's' : ''}
@@ -481,16 +492,13 @@ export function PropsTable({
                   </tr>
 
                   {/* Alt lines expansion */}
-                  {hasAlts && (
+                  {hasAlts && isOpen && (
                     <tr className="border-t-0">
                       <td colSpan={6} className="p-0">
-                        <div
-                          className="overflow-hidden transition-all duration-300 ease-in-out"
-                          style={{ maxHeight: isOpen ? `${prop.altLines!.length * 60 + 32}px` : '0px' }}
-                        >
+                        <div>
                           <div className="px-4 py-3 bg-[#0F1117]/50 border-t border-white/[0.05] flex flex-wrap gap-2">
                             {prop.altLines!.map((alt, j) => (
-                              <AltLineChip key={j} alt={alt} mainLine={prop.line} mainDir={prop.direction} statType={prop.stat_type} />
+                              <AltLineChip key={j} alt={alt} mainLine={prop.line} mainDir={prop.direction} />
                             ))}
                           </div>
                         </div>
@@ -506,6 +514,15 @@ export function PropsTable({
           <div className="py-16 text-center text-[var(--text-secondary)]">No props match your filters.</div>
         )}
       </div>
+
+      {hasMore && (
+        <div ref={endRef} className="flex justify-center py-2">
+          <button type="button" onClick={() => setDrawn({ key: filterKey, count: count + ROWS_PER_PAGE })}
+            className="text-xs text-[var(--text-secondary)] hover:text-foreground">
+            Showing {visible.length} of {filtered.length}. Show more
+          </button>
+        </div>
+      )}
     </div>
   )
 }

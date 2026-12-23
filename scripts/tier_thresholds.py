@@ -25,3 +25,12 @@ def derive_tier_thresholds(lookup, targets=DEFAULT_TARGETS):
                 break
         out[tier] = threshold
     return out
+
+
+# LOCKs from this day on come from lib/lock-model.ts, and their confidence_score is a
+# probability. The raw-score calibration and weights must not be fitted on them.
+LOCK_MODEL_START = '2026-12-23'
+
+
+def is_raw_score(grade):
+    return not (grade.get('confidence_label') == 'LOCK' and grade['game_date'] >= LOCK_MODEL_START)

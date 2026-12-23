@@ -6,7 +6,6 @@ import { ConfidenceBadge } from './ConfidenceBadge'
 import AltLinesPanel from './AltLinesPanel'
 import { PropReasonChips } from './PropReasonChips'
 import { LineupBadge } from './LineupBadge'
-import { calibratedPct } from '@/lib/calibration'
 import { lineupBadgeFor } from '@/lib/lineups'
 import type { AltLine, OpponentCtx, PropWithAlts, StatType } from '@/types'
 import type { PropResult } from '@/app/game/[id]/page'
@@ -61,7 +60,7 @@ function LineMovement({ opening, current }: { opening: number | null | undefined
   )
 }
 
-function AltLineChip({ alt, mainLine, mainDir, statType }: { alt: AltLine; mainLine: number; mainDir: 'over' | 'under'; statType: string }) {
+function AltLineChip({ alt, mainLine, mainDir }: { alt: AltLine; mainLine: number; mainDir: 'over' | 'under' }) {
   const prob    = alt.odds != null ? impliedProb(alt.odds) : null
   const probPct = prob != null ? Math.round(prob * 100) : null
   const probColor = probPct == null ? 'text-white/30'
@@ -70,11 +69,6 @@ function AltLineChip({ alt, mainLine, mainDir, statType }: { alt: AltLine; mainL
     : 'text-[var(--color-fade)]'
   const safer   = alt.direction === mainDir && (mainDir === 'over' ? alt.line < mainLine : alt.line > mainLine)
   const riskier = alt.direction === mainDir && (mainDir === 'over' ? alt.line > mainLine : alt.line < mainLine)
-  const confColor = alt.confidence_label === 'LOCK' ? 'text-[#00D68F]'
-    : alt.confidence_label === 'PLAY' ? 'text-[#FFB800]'
-    : alt.confidence_label === 'LEAN' ? 'text-[#3B82F6]'
-    : alt.confidence_label === 'FADE' ? 'text-[var(--color-fade)]'
-    : 'text-white/30'
 
   return (
     <div className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-white/[0.04] border border-white/[0.07] text-xs">
@@ -84,12 +78,6 @@ function AltLineChip({ alt, mainLine, mainDir, statType }: { alt: AltLine; mainL
       </span>
       {safer   && <span title="Alternate line that is easier to hit than the main line (lower payout)" className="text-[9px] text-[var(--color-lock)]/60">safer</span>}
       {riskier && <span title="Alternate line that is harder to hit than the main line (higher payout)" className="text-[9px] text-[var(--color-fade)]/60">riskier</span>}
-      {alt.confidence_score != null && (
-        <span className={`text-[10px] font-semibold ${confColor}`}>
-          {calibratedPct(alt.confidence_score, statType) ?? Math.round(alt.confidence_score)}
-          {alt.confidence_label && <span className="font-normal text-white/30 ml-0.5">{alt.confidence_label[0]}</span>}
-        </span>
-      )}
       {alt.odds != null && (
         <span className={`font-mono ${alt.odds > 0 ? 'text-[var(--color-lock)]/80' : 'text-white/45'}`}>
           {fmtOdds(alt.odds)}
@@ -192,7 +180,7 @@ export default function GamePropsTable({
             </div>
             <PropReasonChips reason={prop.confidence_reason} max={4} />
             {prop.altLines && prop.altLines.length > 0 && (
-              <AltLinesPanel mainLine={prop.line} altLines={prop.altLines} direction={prop.direction} statType={prop.stat_type} />
+              <AltLinesPanel mainLine={prop.line} altLines={prop.altLines} direction={prop.direction} />
             )}
           </div>
         ))}
@@ -301,7 +289,7 @@ export default function GamePropsTable({
                         >
                           <div className="px-4 py-3 bg-white/[0.015] border-t border-white/[0.04] flex flex-wrap gap-2">
                             {prop.altLines!.map((alt, j) => (
-                              <AltLineChip key={j} alt={alt} mainLine={prop.line} mainDir={prop.direction} statType={prop.stat_type} />
+                              <AltLineChip key={j} alt={alt} mainLine={prop.line} mainDir={prop.direction} />
                             ))}
                           </div>
                         </div>

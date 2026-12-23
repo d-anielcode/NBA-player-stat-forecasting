@@ -14,6 +14,7 @@ import { etDayWindow, isUpcomingOn } from '@/lib/game-day'
 import { loadStartedPlayers } from '@/lib/started-players'
 import { requireCronAuth } from '@/lib/api-auth'
 import { logger } from '@/lib/logger'
+import { strongerProp } from '@/lib/dedup'
 import { expireResultsCache } from '@/lib/cache-tags'
 
 const adminClient = createClient(
@@ -102,15 +103,13 @@ async function generateStreak(req: Request) {
       }
 
       // Check if the morning pick player is now injured or confidence dropped
-      const { data: currentProp } = await supabase
+      const { data: currentRows } = await supabase
         .from('props')
         .select('player_name, confidence_label, confidence_score, confidence_reason')
         .eq('player_name', morningPlayer)
         .eq('stat_type', morningLegs[0]?.stat_type as string)
         .eq('direction', morningLegs[0]?.direction as string)
-        .order('confidence_score', { ascending: false, nullsFirst: false })
-        .limit(1)
-        .maybeSingle()
+      const currentProp = [...(currentRows ?? [])].sort(strongerProp)[0]
 
       const isInjured = currentProp?.confidence_reason &&
         /listed as (OUT|DOUBTFUL)/.test(currentProp.confidence_reason as string)
@@ -146,7 +145,7 @@ async function generateStreak(req: Request) {
     // Exclude STL/BLK — integer stats with too much game-to-game variance for a
     // "high confidence" daily challenge. Focus on PTS/REB/AST/3PM/PRA.
     const STREAK_EXCLUDED_STATS = new Set(['steals', 'blocks'])
-    // DFS platforms don't offer lines heavier than -150
+    // PLAY fallback only: DFS platforms don't offer lines heavier than -150
     const MAX_FAVORITE_ODDS = -150
 
     const { data: propsRaw } = await supabase
@@ -157,8 +156,7 @@ async function generateStreak(req: Request) {
 
     const todayProps = (propsRaw ?? []).filter((p) =>
       isUpcomingOn(p.commence_time, gameDate) &&
-      !STREAK_EXCLUDED_STATS.has(p.stat_type) &&
-      (p.odds == null || (p.odds as number) >= MAX_FAVORITE_ODDS)
+      !STREAK_EXCLUDED_STATS.has(p.stat_type)
     )
 
     // Fall back to LOCK+PLAY if not enough LOCKs after exclusions

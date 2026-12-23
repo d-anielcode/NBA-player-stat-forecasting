@@ -26,7 +26,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: pip install requests numpy scipy scikit-learn
+        run: pip install requests numpy pandas scipy scikit-learn
 
       - name: Run auto-retrain
         env:
@@ -34,10 +34,18 @@ jobs:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: python scripts/auto_retrain.py
 
+      # Refits the LOCK model; it keeps the current one if the refit backtests badly.
+      - name: Retrain LOCK model
+        continue-on-error: true
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: python scripts/train_lock_model.py
+
       - name: Check for weight changes
         id: check_changes
         run: |
-          if git diff --quiet lib/confidence-weights.json 2>/dev/null; then
+          if git diff --quiet lib/confidence-weights.json lib/lock-model.json 2>/dev/null; then
             echo "changed=false" >> $GITHUB_OUTPUT
           else
             echo "changed=true" >> $GITHUB_OUTPUT
@@ -49,6 +57,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           VERSION=$(python -c "import json; print(json.load(open('lib/confidence-weights.json'))['version'])")
-          git add lib/confidence-weights.json
+          git add lib/confidence-weights.json lib/lock-model.json lib/__tests__/fixtures/lock-model-cases.json
           git commit -m "chore(confidence): auto-retrain weights ${VERSION}"
           git push origin master

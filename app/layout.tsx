@@ -13,7 +13,7 @@ const inter = Inter({ variable: '--font-sans', subsets: ['latin'] })
 const jetbrainsMono = JetBrains_Mono({ variable: '--font-mono', subsets: ['latin'] })
 
 export const metadata: Metadata = {
-  title: 'Prizm — AI-Powered NBA Prop Analysis',
+  title: { default: 'Prizm: NBA player prop picks', template: '%s | Prizm' },
   description: 'See what others miss. AI-scored NBA player props powered by real game data.',
 }
 

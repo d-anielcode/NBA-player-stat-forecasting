@@ -2,15 +2,12 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { ConfidenceMeter } from './ConfidenceMeter'
-import SpotlightCard from './reactbits/SpotlightCard'
+import { PickCard, type PropSummary } from './PickCard'
 import ShinyText from './reactbits/ShinyText'
 import { VantaFog } from './motion/VantaFog'
 import { Reveal } from './motion/Reveal'
 import { CountUp } from './motion/CountUp'
-import { LineupBadge } from './LineupBadge'
 import { lineupBadgeFor } from '@/lib/lineups'
-import type { ConfidenceLabel } from '@/types'
 import { applyCalibration } from '@/lib/calibration'
 
 interface GameInfo {
@@ -19,22 +16,6 @@ interface GameInfo {
   away_team: string | null
   commence_time: string | null
   prop_count: number
-}
-
-interface PropSummary {
-  player_name: string
-  stat_type: string
-  line: number
-  direction: 'over' | 'under'
-  confidence_score: number | null
-  confidence_label: string | null
-  game_id: string
-  team?: string | null
-}
-
-const STAT_LABELS: Record<string, string> = {
-  points: 'PTS', rebounds: 'REB', assists: 'AST', steals: 'STL',
-  blocks: 'BLK', three_pointers: '3PM', pra: 'PRA',
 }
 
 function teamAbbr(name: string | null): string {
@@ -62,6 +43,8 @@ function formatTime(iso: string | null): string {
   }) + ' ET'
 }
 
+const pickKey = (p: PropSummary) => `${p.player_name}-${p.stat_type}-${p.line}-${p.direction}`
+
 export function HomeContent({
   games,
   allProps,
@@ -77,7 +60,10 @@ export function HomeContent({
 }) {
   const [selectedGameId, setSelectedGameId] = useState<string | null>(games[0]?.game_id ?? null)
 
-  const lock = allProps.filter((p) => p.confidence_label === 'LOCK').length
+  const locks = allProps.filter((p) => p.confidence_label === 'LOCK')
+    .sort((a, b) => (b.confidence_score ?? 0) - (a.confidence_score ?? 0))
+  const lock = locks.length
+  const matchup = new Map(games.map((g) => [g.game_id, `${teamAbbr(g.away_team)} @ ${teamAbbr(g.home_team)}`]))
   const play = allProps.filter((p) => p.confidence_label === 'PLAY').length
   const fade = allProps.filter((p) => p.confidence_label === 'FADE').length
 
@@ -87,7 +73,7 @@ export function HomeContent({
     // Tier first, then the calibrated number the badge shows (raw scores aren't comparable across stats).
     .sort((a, b) =>
       Number(b.confidence_label === 'LOCK') - Number(a.confidence_label === 'LOCK') ||
-      applyCalibration(b.confidence_score ?? 0, b.stat_type) - applyCalibration(a.confidence_score ?? 0, a.stat_type))
+      applyCalibration(b.confidence_score ?? 0, b.stat_type, b.confidence_label) - applyCalibration(a.confidence_score ?? 0, a.stat_type, a.confidence_label))
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 flex flex-col gap-8">
@@ -133,6 +119,21 @@ export function HomeContent({
         </div>
       </section>
 
+      {locks.length > 0 && (
+        <section aria-labelledby="locks-heading" className="flex flex-col gap-3">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 id="locks-heading" className="text-lg font-bold text-white">{gameDay} LOCKs</h2>
+            <Link href="/performance" className="text-xs text-[var(--text-secondary)] hover:text-white">See the record</Link>
+          </div>
+          <Reveal deps={[]} className="grid gap-3 sm:grid-cols-2">
+            {locks.map((prop) => (
+              <PickCard key={pickKey(prop)} prop={prop} note={matchup.get(prop.game_id)}
+                lineup={lineupMap ? lineupBadgeFor(lineupMap, prop.player_name) : null} />
+            ))}
+          </Reveal>
+        </section>
+      )}
+
       {/* Game strip */}
       {games.length > 0 && (
         <div role="tablist" aria-label="Games" className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 sm:-mx-6 sm:px-6 scrollbar-none [mask-image:linear-gradient(to_right,black_85%,transparent)] lg:[mask-image:none]">
@@ -164,64 +165,18 @@ export function HomeContent({
       {/* Picks for selected game */}
       {selectedGame && gameProps.length > 0 && (
         <section aria-labelledby="game-picks-heading">
-          <h2 id="game-picks-heading" className="text-xs text-[var(--text-secondary)] uppercase tracking-wider font-semibold mb-3">
-            {teamAbbr(selectedGame.away_team)} @ {teamAbbr(selectedGame.home_team)} · Top picks
-          </h2>
+          <div className="flex items-baseline justify-between gap-3 mb-3">
+            <h2 id="game-picks-heading" className="text-sm font-semibold text-[var(--text-secondary)]">
+              {teamAbbr(selectedGame.away_team)} @ {teamAbbr(selectedGame.home_team)} picks
+            </h2>
+            <Link href={`/game/${encodeURIComponent(selectedGame.game_id)}`} className="text-xs text-[var(--text-secondary)] hover:text-white">
+              All {selectedGame.prop_count} props in this game
+            </Link>
+          </div>
           <Reveal deps={[selectedGameId]} className="grid gap-3 sm:grid-cols-2">
-            {gameProps.map((prop) => {
-              const label = prop.confidence_label as ConfidenceLabel | null
-              const isLock = label === 'LOCK'
-              return (
-                <Link
-                  key={`${prop.player_name}-${prop.stat_type}-${prop.line}-${prop.direction}`}
-                  href={`/props?search=${encodeURIComponent(prop.player_name)}`}
-                  data-reveal
-                  className="group block rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                >
-                  <SpotlightCard
-                    className="!p-4 !rounded-2xl h-full transition-transform duration-200 group-hover:-translate-y-0.5"
-                    style={{ ['--spotlight-card-surface' as string]: 'var(--bg-surface)' }}
-                    spotlightColor={isLock ? 'rgba(0, 214, 143, 0.9)' : 'rgba(255, 184, 0, 0.85)'}
-                    intensity={0.12}
-                    spotlightSize={220}
-                    flare={false}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="font-semibold text-base text-foreground truncate">{prop.player_name}</span>
-                          {lineupMap && <LineupBadge info={lineupBadgeFor(lineupMap, prop.player_name)} />}
-                        </div>
-                        <div className="mt-0.5 text-sm text-[var(--text-secondary)]">
-                          <span className={prop.direction === 'over' ? 'text-[var(--color-lock)]' : 'text-[#8AB4FF]'}>
-                            {prop.direction === 'over' ? 'Over' : 'Under'}
-                          </span>{' '}
-                          <span className="font-mono text-foreground">{prop.line}</span>{' '}
-                          {STAT_LABELS[prop.stat_type] ?? prop.stat_type}
-                        </div>
-                      </div>
-                      {label && (
-                        <span
-                          className={[
-                            'shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-bold tracking-wide',
-                            isLock
-                              ? 'border-[var(--color-lock)]/30 bg-[var(--color-lock)]/10 text-[var(--color-lock)]'
-                              : 'border-[var(--color-play)]/30 bg-[var(--color-play)]/10 text-[var(--color-play)]',
-                          ].join(' ')}
-                        >
-                          {label}
-                        </span>
-                      )}
-                    </div>
-                    {label && prop.confidence_score != null && (
-                      <div className="mt-4">
-                        <ConfidenceMeter label={label} score={prop.confidence_score} statType={prop.stat_type} />
-                      </div>
-                    )}
-                  </SpotlightCard>
-                </Link>
-              )
-            })}
+            {gameProps.map((prop) => (
+              <PickCard key={pickKey(prop)} prop={prop} lineup={lineupMap ? lineupBadgeFor(lineupMap, prop.player_name) : null} />
+            ))}
           </Reveal>
         </section>
       )}

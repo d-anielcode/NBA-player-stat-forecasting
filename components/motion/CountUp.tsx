@@ -6,7 +6,7 @@ import { useGSAP } from '@gsap/react'
 
 gsap.registerPlugin(useGSAP)
 
-/** Counts from 0 to `value` with GSAP. Renders the final value on the server and for reduced motion. */
+/** Settles quickly onto `value` with GSAP (never shows 0 for a real number). Renders the final value on the server and for reduced motion. */
 export function CountUp({
   value,
   className,
@@ -27,10 +27,10 @@ export function CountUp({
     () => {
       const el = ref.current
       if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-      const obj = { n: 0 }
+      const obj = { n: value * 0.8 }
       gsap.to(obj, {
         n: value,
-        duration: 1.1,
+        duration: 0.5,
         ease: 'power2.out',
         onUpdate: () => {
           el.textContent = fmt(obj.n)

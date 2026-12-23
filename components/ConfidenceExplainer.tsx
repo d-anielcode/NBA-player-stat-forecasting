@@ -7,13 +7,13 @@ const TIERS = [
     label: 'LOCK',
     color: 'text-violet-400',
     dot: 'bg-violet-400',
-    description: 'Highest confidence. Multiple factors strongly agree \u2014 66%+ historical hit rate.',
+    description: 'Up to 5 a day, each with at least a 75% chance to hit. Usually an easier line that pays less.',
   },
   {
     label: 'PLAY',
     color: 'text-emerald-400',
     dot: 'bg-emerald-400',
-    description: 'Strong pick. Most factors align but not as dominant \u2014 55%+ hit rate.',
+    description: 'A pick at the regular line. These have hit about 56% of the time.',
   },
   {
     label: 'FADE',
@@ -49,9 +49,9 @@ export function ConfidenceExplainer() {
         <div className="px-5 pb-5 flex flex-col gap-4 border-t border-white/[0.05]">
           <div className="pt-4">
             <p className="text-[11px] text-white/35 leading-relaxed">
-              Prizm scores every NBA player prop using AI that analyzes recent performance,
-              matchup data, defense rankings, line movement, and 10+ other factors. Each prop
-              gets a 0-100 confidence score and a tier label:
+              Prizm scores every NBA player prop on recent form, matchup, defense, line
+              movement and more, then checks every line the books offer to find the few most
+              likely to hit. Each prop gets a hit rate and a tier:
             </p>
           </div>
 

@@ -1,0 +1,46 @@
+{
+  "trained_through": "2026-12-22",
+  "rows": 363705,
+  "min_games": 8,
+  "min_minutes": 5,
+  "dispersion": {
+    "assists": 0.07574,
+    "blocks": 0.55694,
+    "points": 0.16966,
+    "pra": 0.07642,
+    "rebounds": 0.06225,
+    "steals": 0.06327,
+    "three_pointers": 0.04169
+  },
+  "intercept": -0.67757,
+  "coef": {
+    "fair": 0.96131,
+    "form": -0.14118,
+    "h20": 1.06701,
+    "h10": 0.21066,
+    "under": 0.20303,
+    "assists": -0.05159,
+    "assists_under": -0.06975,
+    "blocks": 0.02786,
+    "blocks_under": 0.16373,
+    "points": -0.06168,
+    "points_under": 0.03764,
+    "pra": -0.13689,
+    "pra_under": 0.07777,
+    "rebounds": -0.11847,
+    "rebounds_under": 0.00799,
+    "steals": -0.17733,
+    "steals_under": 0.06572,
+    "three_pointers": -0.15604,
+    "three_pointers_under": -0.08008
+  },
+  "backtest": {
+    "start": "2026-04-01",
+    "end": "2026-12-22",
+    "days": 115,
+    "picks": 575,
+    "hits": 463,
+    "hit_rate": 0.8052,
+    "avg_fair_prob": 0.7448
+  }
+}

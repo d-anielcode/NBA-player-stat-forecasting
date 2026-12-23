@@ -61,11 +61,12 @@ export function ev(
   rawConfidenceScore: number | null | undefined,
   americanOdds: number | null | undefined,
   statType?: string,
+  label?: string | null,
 ): number | null {
   if (rawConfidenceScore == null) return null
   const dec = americanToDecimal(americanOdds)
   if (dec == null) return null
-  const prob = applyCalibration(rawConfidenceScore, statType) / 100
+  const prob = applyCalibration(rawConfidenceScore, statType, label) / 100
   return prob * dec - 1
 }
 
@@ -74,8 +75,9 @@ export function evPct(
   rawConfidenceScore: number | null | undefined,
   americanOdds: number | null | undefined,
   statType?: string,
+  label?: string | null,
 ): number | null {
-  const e = ev(rawConfidenceScore, americanOdds, statType)
+  const e = ev(rawConfidenceScore, americanOdds, statType, label)
   if (e == null) return null
   return Math.round(e * 1000) / 10  // e.g. 0.0834 -> 8.3
 }
@@ -101,11 +103,12 @@ export function modelVsMarket(
   rawConfidenceScore: number | null | undefined,
   americanOdds: number | null | undefined,
   statType?: string,
+  label?: string | null,
 ): { modelP: number; marketP: number; gap: number; ev: number; plausible: boolean } | null {
   if (rawConfidenceScore == null) return null
   const dec = americanToDecimal(americanOdds)
   if (dec == null) return null
-  const modelP = applyCalibration(rawConfidenceScore, statType) / 100
+  const modelP = applyCalibration(rawConfidenceScore, statType, label) / 100
   const marketP = 1 / dec
   const gap = modelP - marketP
   return { modelP, marketP, gap, ev: modelP * dec - 1, plausible: gap <= MAX_MODEL_MARKET_GAP }

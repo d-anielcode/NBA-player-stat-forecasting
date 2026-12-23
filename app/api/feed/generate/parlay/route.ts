@@ -41,6 +41,7 @@ import { GET as generateStreak } from '@/app/api/feed/generate/streak/route'
 import { logger } from '@/lib/logger'
 import { detectChanges, type ChangeReport } from '@/lib/change-detection'
 import { ev as computeEv, americanToDecimal } from '@/lib/ev'
+import { strongerProp } from '@/lib/dedup'
 import { TEAM_ABBR, normalizeTeamAbbr } from '@/lib/team-abbr'
 import { fetchEspnRosters, resolvePlayerTeam } from '@/lib/rosters'
 import { expireResultsCache } from '@/lib/cache-tags'
@@ -388,11 +389,12 @@ async function generateCuratedParlays(gameDate: string): Promise<ParlayResult[]>
     isUpcomingOn(p.commence_time, gameDate) &&
     ALLOWED_MARKETS.has(p.stat_type) &&
     ALLOWED_TIERS.has(p.confidence_label ?? '') &&
-    p.line >= (MIN_LINE[p.stat_type] ?? 0) &&
-    // blocks/steals: LOCK-only — PLAY hit rate too low to include
-    (!VOLATILE_STATS.has(p.stat_type) || p.confidence_label === 'LOCK') &&
-    // Reject heavy favorites — DFS platforms don't offer lines below -150
-    (p.odds == null || p.odds >= MAX_FAVORITE_ODDS)
+    // LOCKs are easier lines at heavier prices on purpose; they build the 2-leg only.
+    (p.confidence_label === 'LOCK' || (
+      p.line >= (MIN_LINE[p.stat_type] ?? 0) &&
+      !VOLATILE_STATS.has(p.stat_type) &&
+      // Reject heavy favorites — DFS platforms don't offer lines below -150
+      (p.odds == null || p.odds >= MAX_FAVORITE_ODDS)))
   )
 
   if (eligible.length === 0) return []
@@ -402,7 +404,7 @@ async function generateCuratedParlays(gameDate: string): Promise<ParlayResult[]>
   for (const p of eligible) {
     const key = `${p.player_name}|${p.stat_type}`
     const ex  = dedupMap.get(key)
-    if (!ex || (p.confidence_score ?? 0) > (ex.confidence_score ?? 0)) dedupMap.set(key, p)
+    if (!ex || strongerProp(p, ex) < 0) dedupMap.set(key, p)
   }
   const props = [...dedupMap.values()].sort((a, b) => (b.confidence_score ?? 0) - (a.confidence_score ?? 0))
 
@@ -435,7 +437,7 @@ async function generateCuratedParlays(gameDate: string): Promise<ParlayResult[]>
   const STAT_FIELD: Record<string, string> = { points: 'points', rebounds: 'rebounds', three_pointers: 'fg3m', assists: 'assists', blocks: 'blocks', steals: 'steals' }
 
   // 3. Build scored pool with l10 stats + avg minutes (last 20 qualifying games)
-  const pool: ScoredProp[] = props.map((prop) => {
+  const everyProp: ScoredProp[] = props.map((prop) => {
     const allLogs = logsByPlayer.get(prop.player_name) ?? []
     const logs    = allLogs.filter((g) => Number(g.minutes ?? 0) >= 5)
     const l10     = logs.slice(0, 10)
@@ -452,7 +454,7 @@ async function generateCuratedParlays(gameDate: string): Promise<ParlayResult[]>
     // diverge enough from the global curve that global-fallback EV is noisy
     // for those stats. Falls back to 0 (neutral) if either input is missing
     // so the prop stays in the pool but never gets favored over a real +EV pick.
-    const propEv = computeEv(prop.confidence_score, prop.odds, prop.stat_type) ?? 0
+    const propEv = computeEv(prop.confidence_score, prop.odds, prop.stat_type, prop.confidence_label) ?? 0
     return {
       player_name:      prop.player_name,
       team:             prop.team,
@@ -477,59 +479,8 @@ async function generateCuratedParlays(gameDate: string): Promise<ParlayResult[]>
     }
   })
 
-  // 3b. Load recent production accuracy to identify hot stat types.
-  //     Hot stat = LOCK hit rate ≥ 62% with ≥ 10 graded samples in last 30 days.
-  //     Hot stats get a +5 score bonus so they bubble up in the pool, making them
-  //     more likely to be selected for parlays without hard-excluding other types.
-  const HOT_LOCK_THRESHOLD = 0.62
-  const HOT_MIN_SAMPLES    = 10
-  const HOT_BONUS          = 5  // points added to confidence_score for sorting
-
-  try {
-    const minGradeDate = new Date(Date.now() - 30 * 86400000)
-      .toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
-
-    const gradeRows = await safeQuery(
-      supabase
-        .from('prop_grades')
-        .select('stat_type, confidence_label, hit')
-        .gte('game_date', minGradeDate)
-        .not('hit', 'is', null)
-        .in('confidence_label', ['LOCK']),
-      'parlay: load grade rows for hot stat'
-    )
-
-    if (gradeRows.length >= HOT_MIN_SAMPLES) {
-      // Tally LOCK hit rate per stat
-      const tallyMap = new Map<string, { hits: number; total: number }>()
-      for (const row of gradeRows) {
-        if (!tallyMap.has(row.stat_type)) tallyMap.set(row.stat_type, { hits: 0, total: 0 })
-        tallyMap.get(row.stat_type)!.hits  += (row as Record<string, unknown>).hit === true ? 1 : 0
-        tallyMap.get(row.stat_type)!.total += 1
-      }
-      const hotStats = new Set<string>()
-      for (const [stat, { hits, total }] of tallyMap) {
-        if (total >= HOT_MIN_SAMPLES && hits / total >= HOT_LOCK_THRESHOLD) hotStats.add(stat)
-      }
-      // Apply bonus to pool: re-sort with hot-stat adjusted scores
-      if (hotStats.size > 0) {
-        for (const p of pool) {
-          if (hotStats.has(p.stat_type)) {
-            p.confidence_score += HOT_BONUS
-          }
-        }
-      }
-    }
-  } catch {
-    // Grades not yet available — fall back to unmodified pool order
-  }
-
-  // Final ordering: EV descending. The hot-stat bonus above only affects
-  // confidence_score (kept for tier-aware logic and display). EV is the
-  // real money metric — a +6% edge LEAN beats a +2% edge LOCK in expectation
-  // even though the LOCK looks "safer" by tier.
-  // Tiebreakers: confidence_score (post hot-stat bonus), then l10 hit rate.
-  pool.sort((a, b) => {
+  // Ordered by expected value, then confidence, then last-10 hit rate.
+  everyProp.sort((a, b) => {
     if (b.ev !== a.ev) return b.ev - a.ev
     if (b.confidence_score !== a.confidence_score) return b.confidence_score - a.confidence_score
     const aHr = a.l10_total > 0 ? a.l10_hits / a.l10_total : 0
@@ -552,12 +503,15 @@ async function generateCuratedParlays(gameDate: string): Promise<ParlayResult[]>
     })
   }
 
-  // 4. Build VALUE parlay (2-leg, safe stats only + min-minutes filter)
-  //    Safe stats (PTS/REB/AST/3PM) + 24min filter: 40.8% hit rate vs 33.9% current
+  const pool = everyProp.filter((p) => p.odds == null || p.odds >= MAX_FAVORITE_ODDS)
+
+  // 4. Build VALUE parlay (2-leg): two LOCKs when the card has them, otherwise
+  //    safe stats (PTS/REB/AST/3PM) with a 24 min filter.
   const safePool = pool.filter((p) => SAFE_STATS.has(p.stat_type))
   const results: ParlayResult[] = []
   const valueUsed = new Set<string>()
-  const valuePick = pickParlay(safePool, valueUsed, VALUE_LEGS, valueMinMins)
+  const valuePick = pickParlay(everyProp.filter((p) => p.confidence_label === 'LOCK'), valueUsed, VALUE_LEGS)
+    ?? pickParlay(safePool, valueUsed, VALUE_LEGS, valueMinMins)
   if (valuePick) {
     results.push({ ...buildResult(valuePick.legs, 0, gameDate, 'value'), tier: 'value' })
   }
@@ -654,9 +608,9 @@ async function handlePass2(gameDate: string) {
   for (const p of currentProps) {
     if (!p.commence_time || toEasternDate(p.commence_time) !== gameDate) continue
     const key = `${p.player_name}|${p.stat_type}|${p.direction}`
-    // Keep the highest score per player, stat and side
+    // Keep the strongest line per player, stat and side
     const existing = middayPropMap.get(key)
-    if (!existing || (p.confidence_score ?? 0) > (existing.confidence_score ?? 0)) {
+    if (!existing || strongerProp(p, existing) < 0) {
       middayPropMap.set(key, p)
     }
   }

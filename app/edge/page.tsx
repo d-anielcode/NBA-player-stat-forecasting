@@ -23,6 +23,7 @@ import { StatTile } from '@/components/layout/StatTile'
 import type { Prop, StatType, Direction } from '@/types'
 
 export const dynamic = 'force-dynamic'
+export const metadata = { title: 'Edge' }
 
 const STAT_LABELS: Record<string, string> = {
   points:         'PTS',
@@ -104,7 +105,7 @@ async function getEdgePicks(): Promise<{ picks: EdgePick[]; hiddenImplausible: n
     // ingest-side filter was added. New rows are blocked at /api/props parse
     // time — see lib/odds-api.ts:isPlayerName.
     if (!isPlayerName(p.player_name, p.home_team, p.away_team)) continue
-    const v = modelVsMarket(p.confidence_score, p.odds, p.stat_type)
+    const v = modelVsMarket(p.confidence_score, p.odds, p.stat_type, p.confidence_label)
     if (v == null || v.ev <= 0) continue
     // A gap this large means the calibration (which ignores price) is mis-scoring a
     // long shot, e.g. "47%" for a +450 over 0.5 threes. Not an edge.

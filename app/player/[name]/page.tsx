@@ -4,6 +4,7 @@ import { PropReasonChips } from '@/components/PropReasonChips'
 import { StatChart } from '@/components/StatChart'
 import { PropSparkline } from '@/components/PropSparkline'
 import Link from 'next/link'
+import { notFound } from 'next/navigation'
 import { PageHero } from '@/components/layout/PageHero'
 import { StatTile } from '@/components/layout/StatTile'
 import type { Prop, StatType } from '@/types'
@@ -13,6 +14,7 @@ import { fetchEspnRosters, resolvePlayerTeam } from '@/lib/rosters'
 import { CURRENT_SEASON } from '@/lib/constants'
 import { pickSeasonRows, shiftSeason } from '@/lib/season'
 import { calibratedPct } from '@/lib/calibration'
+import { strongerProp } from '@/lib/dedup'
 import { loadLineupMap, lineupBadgeFor } from '@/lib/lineups'
 import { LineupBadge } from '@/components/LineupBadge'
 
@@ -115,11 +117,9 @@ function deduplicateProps(props: Prop[]): Prop[] {
   const best = new Map<string, Prop>()
   for (const prop of props) {
     const existing = best.get(prop.stat_type)
-    if (!existing || (prop.confidence_score ?? 0) > (existing.confidence_score ?? 0)) {
-      best.set(prop.stat_type, prop)
-    }
+    if (!existing || strongerProp(prop, existing) < 0) best.set(prop.stat_type, prop)
   }
-  return [...best.values()].sort((a, b) => (b.confidence_score ?? 0) - (a.confidence_score ?? 0))
+  return [...best.values()].sort(strongerProp)
 }
 
 // ── Line movement indicators ──────────────────────────────────────────────────
@@ -306,6 +306,10 @@ function HomeAwaySplits({
   )
 }
 
+export async function generateMetadata({ params }: { params: Promise<{ name: string }> }) {
+  return { title: decodeURIComponent((await params).name) }
+}
+
 export default async function PlayerPage({ params }: { params: Promise<{ name: string }> }) {
   const { name } = await params
   const playerName = decodeURIComponent(name)
@@ -358,6 +362,8 @@ export default async function PlayerPage({ params }: { params: Promise<{ name: s
     // Current ESPN rosters (cached for an hour inside fetchEspnRosters)
     fetchEspnRosters(),
   ])
+
+  if (!rawProps?.length && !logRows?.length && !seasonRows?.length) notFound()
 
   const playerProps = deduplicateProps((rawProps ?? []) as Prop[])
   const firstProp   = (rawProps ?? [])[0] as Prop | undefined
@@ -647,7 +653,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ name: s
                           {g.confidence_label}
                         </span>
                         {g.confidence_score != null && (
-                          <span className="text-[10px] text-white/40 ml-1">({calibratedPct(g.confidence_score, g.stat_type) ?? g.confidence_score})</span>
+                          <span className="text-[10px] text-white/40 ml-1">({calibratedPct(g.confidence_score, g.stat_type, g.confidence_label, g.game_date) ?? g.confidence_score})</span>
                         )}
                       </td>
                       <td className="px-4 py-2.5 text-right font-mono text-white/60">
