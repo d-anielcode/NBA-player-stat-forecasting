@@ -57,6 +57,12 @@ describe('applyLocks', () => {
     expect(again.rows.find((r) => r.confidence_label === 'LOCK')).toMatchObject({ id: first.id, line: 19.5, odds: -340 })
   })
 
+  it('does not carry over a saved LOCK that was rated below the bar last run', () => {
+    const first = run().rows.find((r) => r.confidence_label === 'LOCK')!
+    const saved = [{ ...first, sportsbook: null, odds: -340, commence_time: tip, confidence_score: 72 } as SavedLock]
+    expect(run({ saved, alts: [] })).toMatchObject({ locks: 0, dropped: [first.id] })
+  })
+
   it('makes no LOCK without a two-sided price', () => {
     expect(run({ scored: [mains[0]] }).locks).toBe(0)
   })
