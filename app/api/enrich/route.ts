@@ -130,7 +130,7 @@ async function chooseLocks(scored: ReturnType<typeof scoreProps>[], logs: Map<st
   const days = [...new Set(scored.filter((p) => p.commence_time).map((p) => etYmd(new Date(p.commence_time!))))]
   const saved = days.length === 0 ? [] : await paginatedSelect<SavedLock>(
     (from, to) => supabase.from('prop_history')
-      .select('id, player_name, stat_type, line, direction, odds, sportsbook, commence_time')
+      .select('id, player_name, stat_type, line, direction, odds, sportsbook, commence_time, confidence_score')
       .in('game_date', days).eq('confidence_label', 'LOCK')
       .gte('commence_time', etDayWindow(days[0]).start)
       .order('id').range(from, to),

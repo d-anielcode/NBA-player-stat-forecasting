@@ -9,7 +9,7 @@ export const LOCK_MODEL_START = '2026-12-23'
 
 /** A new LOCK needs at least this chance of hitting. */
 export const LOCK_MIN_P = 0.75
-/** A LOCK already on today's card stays until it drops below this, so picks don't flicker. */
+/** A LOCK from the last run may dip this low for one run, so picks don't flicker. */
 export const LOCK_HOLD_P = 0.70
 export const LOCKS_PER_DAY = 5
 const LOCKS_PER_STAT = 2

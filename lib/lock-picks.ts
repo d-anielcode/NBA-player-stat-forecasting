@@ -3,7 +3,7 @@
 import { createHash } from 'crypto'
 import { normalizePlayerName } from '@/lib/lineups'
 import { etYmd } from '@/lib/game-day'
-import { offerKey, selectLocks, type GameSample, type Offer, type PricedOffer } from '@/lib/lock-model'
+import { LOCK_MIN_P, offerKey, selectLocks, type GameSample, type Offer, type PricedOffer } from '@/lib/lock-model'
 import type { GameLog } from '@/lib/confidence'
 import type { Direction, Prop, StatType } from '@/types'
 
@@ -21,7 +21,7 @@ export interface AltOffer {
 }
 
 /** Today's LOCK rows already saved to prop_history. */
-export interface SavedLock extends AltOffer { id: string }
+export interface SavedLock extends AltOffer { id: string; confidence_score: number | null }
 
 const LOG_FIELD: Record<StatType, keyof GameLog> = {
   points: 'points', rebounds: 'rebounds', assists: 'assists', steals: 'steals', blocks: 'blocks', three_pointers: 'fg3m', pra: 'pra',
@@ -86,7 +86,9 @@ export function applyLocks<T extends Row>(input: {
   for (const [day, offers] of byDay) {
     const today = input.saved.filter((s) => s.commence_time && etYmd(new Date(s.commence_time)) === day)
     const key = (s: SavedLock) => offerKey({ player: normalizePlayerName(s.player_name), stat: s.stat_type as StatType, line: Number(s.line), side: s.direction as Direction })
-    const held = today.filter((s) => upcoming(s.commence_time))
+    // Held means the last run rated it a full LOCK, so a pick can dip for one run but not
+    // sit below the bar all day, and LOCKs from the old score tiers aren't carried over.
+    const held = today.filter((s) => upcoming(s.commence_time) && Number(s.confidence_score ?? 0) >= LOCK_MIN_P * 100)
     const known = new Set(offers.map(offerKey))
     // A held line the books have since pulled is still judged, at the price it was saved with.
     for (const s of held) if (!known.has(key(s)) && template.has(normalizePlayerName(s.player_name))) add(s)
