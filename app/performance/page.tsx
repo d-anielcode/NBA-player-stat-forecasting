@@ -8,9 +8,12 @@ import { outOfSampleBuckets } from '@/lib/calibration'
 import { etYmd } from '@/lib/game-day'
 import { PageHero } from '@/components/layout/PageHero'
 import { StatTile } from '@/components/layout/StatTile'
+import { LockRecord } from '@/components/LockRecord'
+import { loadLockRecord, type LockRecord as LockRecordData } from '@/lib/lock-record'
 
 // Revalidate every 30 min — performance data only changes after nightly grading
 export const revalidate = 1800
+export const metadata = { title: 'Performance' }
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 type Tally = { total: number; hits: number }
@@ -596,6 +599,13 @@ const getGradedParlays = cachedUnlessEmpty<GradedParlay[]>(
   'performance-parlays-v1',
 )
 
+const NO_LOCKS: LockRecordData = { hits: 0, total: 0, breakEven: null, roi: null }
+const getLockRecord = cachedUnlessEmpty<LockRecordData>(
+  () => loadLockRecord().catch(() => NO_LOCKS),
+  (r) => r.total === 0,
+  'performance-lock-model-v1',
+)
+
 const getStreakData = cachedUnlessEmpty<StreakData>(
   loadStreakData,
   (d) => d.totalDays === 0,
@@ -613,6 +623,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
     gradedParlays,
     streakData,
     dailyBreakdownLive,
+    lockRecord,
   ] = await Promise.all([
     tab === 'props' ? getPropsData() : Promise.resolve(null),
     tab === 'parlays' ? getGradedParlays() : Promise.resolve([] as GradedParlay[]),
@@ -620,6 +631,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
     // Always load daily breakdown from prop_results (same source as Model Performance on home page).
     // This bypasses snapshot staleness and the prop_grades 5000-row limit.
     tab === 'props' ? getDailyBreakdown() : Promise.resolve([] as [string, TierMap][]),
+    tab === 'props' ? getLockRecord() : Promise.resolve(NO_LOCKS),
   ])
 
   const totals        = propsData?.totals        ?? null
@@ -658,7 +670,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
           return (
             <div className="grid grid-cols-3 gap-2 sm:gap-3 max-w-xl">
               <StatTile value={pct(ph, pt)} suffix="%" label="All picks" hint={`${ph.toLocaleString()}/${pt.toLocaleString()} hit`} tone="primary" />
-              <StatTile value={lock ? pct(lock.hits, lock.total) : null} suffix="%" label="LOCK" hint={lock ? `${lock.hits.toLocaleString()}/${lock.total.toLocaleString()}` : undefined} tone="lock" />
+              <StatTile value={lock ? pct(lock.hits, lock.total) : null} suffix="%" label="LOCK, all time" hint={lock ? `${lock.hits.toLocaleString()}/${lock.total.toLocaleString()}` : undefined} tone="lock" />
               <StatTile value={play ? pct(play.hits, play.total) : null} suffix="%" label="PLAY" hint={play ? `${play.hits.toLocaleString()}/${play.total.toLocaleString()}` : undefined} tone="play" />
             </div>
           )
@@ -697,6 +709,8 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
         </div>
       ) : (
         <>
+          <LockRecord record={lockRecord} />
+
           {/* ── All-time rolling stats ── */}
           <div className="flex flex-col gap-3">
             <div className="flex items-baseline justify-between gap-3 flex-wrap">

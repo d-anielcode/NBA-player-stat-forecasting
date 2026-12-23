@@ -103,3 +103,39 @@ export function deduplicatePropsWithAlts(props: Prop[]): PropWithAlts[] {
 
   return result.sort((a, b) => (b.confidence_score ?? 0) - (a.confidence_score ?? 0))
 }
+
+/** Prices kept for alternate lines: past -450 nothing is worth laying, past +300 it's a longshot. */
+const ALT_ODDS_MIN = -450
+const ALT_ODDS_MAX = 300
+
+/** Every priced line that isn't already a main prop, once each, at the best price across books. */
+export function bestAlternates(offers: Prop[], mains: Prop[]): Array<Prop & { odds: number }> {
+  const key = (p: Prop) => `${p.player_name}|${p.stat_type}|${p.line}|${p.direction}`
+  const payout = (odds: number) => (odds > 0 ? odds / 100 : 100 / -odds)
+  const taken = new Set(mains.map(key))
+  const best = new Map<string, Prop & { odds: number }>()
+  for (const p of offers) {
+    if (p.odds == null || p.odds < ALT_ODDS_MIN || p.odds > ALT_ODDS_MAX || taken.has(key(p))) continue
+    const prev = best.get(key(p))
+    if (!prev || payout(p.odds) > payout(prev.odds)) best.set(key(p), { ...p, odds: p.odds })
+  }
+  return [...best.values()]
+}
+
+interface Scored { confidence_label?: string | null; confidence_score?: number | null }
+
+/** LOCK scores are probabilities and other tiers' are raw scores, so tier decides first. */
+export function strongerProp(a: Scored, b: Scored): number {
+  const tier = (p: Scored) => (p.confidence_label === 'LOCK' ? 0 : p.confidence_label === 'PLAY' ? 1 : 2)
+  return tier(a) - tier(b) || (b.confidence_score ?? 0) - (a.confidence_score ?? 0)
+}
+
+/** One row per player, stat, line and side (books quote the same line), strongest first. */
+export function uniqueProps<T extends Prop>(props: T[]): T[] {
+  const best = new Map<string, T>()
+  for (const p of [...props].sort(strongerProp)) {
+    const key = `${p.player_name}|${p.stat_type}|${p.line}|${p.direction}`
+    if (!best.has(key)) best.set(key, p)
+  }
+  return [...best.values()]
+}

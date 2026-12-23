@@ -8,9 +8,9 @@ Live: [prizmproject.vercel.app](https://prizmproject.vercel.app)
 
 Every game day, on an automated schedule:
 
-1. **Ingests** the day's player props (points, rebounds, assists, threes, PRA, steals, blocks) from The Odds API, and generates synthetic alternate lines around each book line to widen the search space.
+1. **Ingests** the day's player props (points, rebounds, assists, threes, PRA, steals, blocks) from odds-api.io (DraftKings and FanDuel), including every alternate line they price.
 2. **Enriches** every prop with a confidence score from a weighted model that blends 11 factors — matchup defense, home/away splits, recent-form trend, line value vs. the player's own distribution, pace, rest, blowout risk, injury news, and head-to-head history — plus empirical adjustments (per-player over/under bias, opponent stat leaks, minutes-uncertainty penalties).
-3. **Labels** each prop `LOCK` / `PLAY` / `LEAN` against stat-specific thresholds tuned on historical hit rates.
+3. **Labels** each prop `PLAY` or `FADE` from its score, then picks up to five `LOCK`s a day with a separate model (`lib/lock-model.ts`): lines with at least a 75% chance to hit, usually easier alternates at around -300.
 4. **Builds parlays** — correlated, cross-game tickets (VALUE / PREMIUM / JACKPOT) with strict per-team and per-game caps.
 5. **Grades itself** — after games finish, every scored prop is checked against ESPN box scores (hit / miss / DNP), and daily hit rates are tracked by confidence label so the model's real-world accuracy is measurable.
 
@@ -28,10 +28,14 @@ The engine (`lib/confidence.ts`) is a transparent, deterministic weighted model 
 
 Thresholds and weights are backtested against a library of historical prop lines and graded outcomes, not hand-waved.
 
+### LOCKs
+
+`lib/lock-model.ts` starts from the market instead of trying to beat it: the main line's price, with the book's margin removed, implies a distribution for the player's stat, which prices every other line. A logistic model then corrects that probability with how often the player cleared the exact line in his last 10 and 20 games. `scripts/train_lock_model.py` fits it (weekly, by GitHub Actions) and reports a walk-forward replay, stored in `lib/lock-model.json`. High hit rates come from easier lines, which pay less; the replay doesn't show a proven profit.
+
 ## Architecture
 
 ```
-The Odds API ──> /api/props ──> Supabase (props + synthetic alts + snapshot)
+The Odds API ──> /api/props ──> Supabase (props + alternate lines + snapshot)
                                       │
 ESPN box scores ──> /api/gamelogs ────┤
                                       ▼

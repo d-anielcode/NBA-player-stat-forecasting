@@ -26,7 +26,7 @@ except FileNotFoundError:
 import requests
 import numpy as np
 from sklearn.isotonic import IsotonicRegression
-from tier_thresholds import derive_tier_thresholds, DEFAULT_TARGETS
+from tier_thresholds import derive_tier_thresholds, is_raw_score, DEFAULT_TARGETS
 
 SUPABASE_URL = (os.environ.get('NEXT_PUBLIC_SUPABASE_URL') or env.get('NEXT_PUBLIC_SUPABASE_URL', '')).strip('"').strip("'")
 SUPABASE_KEY = (os.environ.get('SUPABASE_SERVICE_KEY') or env.get('SUPABASE_SERVICE_KEY', '')).strip('"').strip("'")
@@ -62,7 +62,7 @@ def main():
     args = ap.parse_args()
 
     grades = sb_get_all('prop_grades')
-    grades = [g for g in grades if g.get('hit') is not None and g.get('confidence_score') is not None]
+    grades = [g for g in grades if g.get('hit') is not None and g.get('confidence_score') is not None and is_raw_score(g)]
     train = [g for g in grades if g['game_date'] < args.cutoff]
     test  = [g for g in grades if g['game_date'] >= args.cutoff]
     print(f"train={len(train):,}  test={len(test):,}  cutoff={args.cutoff}")

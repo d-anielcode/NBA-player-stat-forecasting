@@ -44,21 +44,17 @@ export function HeaderSearch() {
     return () => document.removeEventListener('mousedown', handleClick)
   }, [])
 
-  function navigate(name: string) {
+  function openPlayer(name: string) {
     setOpen(false)
     setValue('')
-    router.push('/props?search=' + encodeURIComponent(name))
+    router.push('/player/' + encodeURIComponent(name))
   }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    const q = value.trim()
-    if (!q) return
-    if (highlighted >= 0 && suggestions[highlighted]) {
-      navigate(suggestions[highlighted])
-    } else {
-      navigate(q)
-    }
+    // Enter opens the highlighted player, or the best match.
+    const pick = suggestions[Math.max(highlighted, 0)]
+    if (pick) openPlayer(pick)
   }
 
   function handleKeyDown(e: React.KeyboardEvent) {
@@ -92,11 +88,18 @@ export function HeaderSearch() {
             onKeyDown={handleKeyDown}
             onFocus={() => suggestions.length > 0 && setOpen(true)}
             placeholder="Search players..."
+            aria-label="Search players"
             autoComplete="off"
             className="w-8 xl:w-[200px] pl-9 pr-4 py-1.5 rounded-lg bg-transparent xl:bg-[#0e0b18] border border-transparent xl:border-white/[0.08] text-sm text-white placeholder:text-white/25 focus:outline-none focus:w-[200px] focus:bg-[#0e0b18] focus:border-[#6C5CE7]/40 focus:placeholder:text-white/25 transition-all duration-200 cursor-pointer focus:cursor-text"
           />
         </div>
       </form>
+
+      {open && suggestions.length === 0 && allPlayers.length > 0 && (
+        <div className="absolute top-full right-0 mt-1.5 w-full min-w-[200px] rounded-xl border border-white/[0.10] bg-[#0e0b18] px-4 py-3 text-sm text-white/60 z-50" role="status">
+          No player matches &ldquo;{value.trim()}&rdquo;
+        </div>
+      )}
 
       {/* Autocomplete dropdown */}
       {open && suggestions.length > 0 && (
@@ -105,7 +108,7 @@ export function HeaderSearch() {
             <button
               key={name}
               type="button"
-              onMouseDown={(e) => { e.preventDefault(); navigate(name) }}
+              onMouseDown={(e) => { e.preventDefault(); openPlayer(name) }}
               onMouseEnter={() => setHighlighted(i)}
               className={[
                 'w-full text-left px-4 py-2.5 text-sm transition-colors flex items-center gap-2',

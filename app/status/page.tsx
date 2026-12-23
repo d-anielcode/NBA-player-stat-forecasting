@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase'
 
 export const revalidate = 60
+export const metadata = { title: 'Pipeline status' }
 
 type Run = { run_id: string; phase: string; step: string; game_date: string | null; source: string
   status: 'running' | 'ok' | 'failed' | 'skipped'; started_at: string; duration_ms: number | null; error: string | null }
@@ -28,7 +29,7 @@ export default async function StatusPage() {
   const { runs, days, fresh } = await loadStatus()
   const latestRunByPhase = new Map<string, string>()
   for (const r of runs) if (!latestRunByPhase.has(r.phase)) latestRunByPhase.set(r.phase, r.run_id)
-  const phases = ['overnight', 'midday', 'pretip', 'weekly', 'pc']
+  const phases = ['overnight', 'refresh', 'results', 'midday', 'pretip', 'weekly', 'pc']
   const cell = (phase: string, day: string) => {
     const rs = runs.filter((r) => r.phase === phase && (r.started_at.slice(0, 10) === day || r.game_date === day) && r.step !== 'gate')
     if (rs.length === 0) return '·'
@@ -45,7 +46,7 @@ export default async function StatusPage() {
             <div className="text-white/40">{l}</div><div className="font-mono">{fresh[i]?.slice(0, 16).replace('T', ' ') ?? '—'}</div>
           </div>))}
       </section>
-      <section>
+      <section className="overflow-x-auto">
         <h2 className="text-sm uppercase tracking-wider text-white/40 mb-2">Last 7 days</h2>
         <table className="text-sm font-mono"><thead><tr><th className="text-left pr-4">phase</th>
           {days.map((d) => <th key={d} className="px-2 text-white/40">{d.slice(5)}</th>)}</tr></thead>
@@ -55,7 +56,7 @@ export default async function StatusPage() {
       {[...latestRunByPhase.entries()].map(([phase, runId]) => {
         const steps = runs.filter((r) => r.run_id === runId).reverse()
         return (
-          <section key={phase}>
+          <section key={phase} className="overflow-x-auto">
             <h2 className="text-sm uppercase tracking-wider text-white/40 mb-2">
               {phase} · {new Date(steps[0]?.started_at ?? '').toLocaleString('en-US', { timeZone: 'America/New_York' })} ET</h2>
             <table className="w-full text-sm"><tbody>{steps.map((s) => (

@@ -19,11 +19,13 @@ import { normalizePlayerName } from '@/lib/lineups'
 import { playerNameVariants } from '@/lib/player-aliases'
 import { CURRENT_SEASON } from '@/lib/constants'
 import { pickSeasonRows } from '@/lib/season'
+import { fetchEspnInjuries } from '@/lib/espn-injuries'
+import { applyLocks, LOCK_ALT_SOURCE, type AltOffer, type SavedLock } from '@/lib/lock-picks'
+import { etDayWindow, etYmd } from '@/lib/game-day'
 
 export const maxDuration = 300
 import {
   scoreProps,
-  getLabel,
   inferPlayerPosition,
   type GameLog,
   type HistoricalLine,
@@ -36,55 +38,7 @@ import {
   type OpponentStatLeak,
   type SimThreePm,
 } from '@/lib/confidence'
-import type { Prop, StatType, Direction } from '@/types'
-
-// ── ESPN free APIs ─────────────────────────────────────────────────────────────
-// Both are undocumented but widely stable — wrapped in try/catch so failures
-// just return empty maps and the model falls back to neutral factor values.
-
-interface EspnInjury {
-  playerName: string
-  teamAbbr:   string
-  status:     'active' | 'questionable' | 'doubtful' | 'out'
-}
-
-/** Fetch today's NBA injury report from ESPN. */
-async function fetchEspnInjuries(): Promise<Map<string, EspnInjury>> {
-  const map = new Map<string, EspnInjury>()
-  try {
-    const res = await fetch(
-      'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries',
-      { next: { revalidate: 3600 } }
-    )
-    if (!res.ok) return map
-
-    const data = await res.json() as {
-      injuries?: Array<{
-        athlete?: { displayName?: string; team?: { abbreviation?: string } }
-        type?:    { description?: string }
-        status?:  string
-      }>
-    }
-
-    for (const item of data.injuries ?? []) {
-      const name   = item.athlete?.displayName?.trim()
-      const team   = item.athlete?.team?.abbreviation?.trim().toUpperCase()
-      const rawStatus = (item.type?.description ?? item.status ?? '').toLowerCase()
-      if (!name || !team) continue
-
-      let status: EspnInjury['status'] = 'active'
-      if (rawStatus.includes('out'))          status = 'out'
-      else if (rawStatus.includes('doubtful')) status = 'doubtful'
-      else if (rawStatus.includes('question')) status = 'questionable'
-      else continue  // probable / day-to-day → treat as active, skip
-
-      map.set(normalizePlayerName(name), { playerName: name, teamAbbr: team, status })
-    }
-  } catch {
-    // ESPN unreachable — return empty map, all players treated as active
-  }
-  return map
-}
+import type { Prop } from '@/types'
 
 /** Fetch yesterday's NBA scoreboard to detect teams on back-to-back. */
 async function fetchYesterdayTeams(): Promise<Set<string>> {
@@ -164,6 +118,26 @@ async function releaseEnrichLock(): Promise<void> {
     .eq('lock_name', 'enrich')
 }
 
+// ── LOCK selection ───────────────────────────────────────────────────────────
+async function chooseLocks(scored: ReturnType<typeof scoreProps>[], logs: Map<string, GameLog[]>, blocked: Set<string>) {
+  const now = new Date()
+  const alts = await paginatedSelect<AltOffer>(
+    (from, to) => supabase.from('prop_alts')
+      .select('player_name, stat_type, line, direction, odds, sportsbook, commence_time')
+      .not('odds', 'is', null).gt('commence_time', now.toISOString())
+      .order('id').range(from, to),
+    { context: 'load priced alternate lines' })
+  const days = [...new Set(scored.filter((p) => p.commence_time).map((p) => etYmd(new Date(p.commence_time!))))]
+  const saved = days.length === 0 ? [] : await paginatedSelect<SavedLock>(
+    (from, to) => supabase.from('prop_history')
+      .select('id, player_name, stat_type, line, direction, odds, sportsbook, commence_time')
+      .in('game_date', days).eq('confidence_label', 'LOCK')
+      .gte('commence_time', etDayWindow(days[0]).start)
+      .order('id').range(from, to),
+    { context: "load today's saved LOCKs" })
+  return { ...applyLocks({ scored, alts, saved, logs, blocked, now }), pricedAlts: alts.length }
+}
+
 // ── Main enrichment logic ─────────────────────────────────────────────────────
 async function runEnrichment(force = false) {
   const keyUsed = process.env.SUPABASE_SERVICE_KEY ? 'service_role' : 'anon'
@@ -201,10 +175,9 @@ async function runEnrichment(force = false) {
       risk_tier: null,
       confidence_reason: null,
     }).not('id', 'is', null)
-    await supabase.from('prop_alts').update({
-      confidence_score: null,
-      confidence_label: null,
-    }).not('id', 'is', null)
+    // LOCK rows added from alternate lines are chosen again below, not scored.
+    const { error: altErr } = await supabase.from('props').delete().eq('score_factors->>source', LOCK_ALT_SOURCE)
+    if (altErr) throw new Error(`clearing old LOCK rows failed: ${altErr.message}`)
   }
 
   // Load ALL unscored props via pagination
@@ -612,7 +585,7 @@ async function runEnrichment(force = false) {
   // counts other dates' games, so it could pass while tonight's games had none.
   const propSpreadGames    = new Set<string>()
   const matchedSpreadGames = new Set<string>()
-  const updates = props.map((prop) => {
+  const scored = props.map((prop) => {
     const logs = logsMap.get(normalizePlayerName(prop.player_name)) ?? []
     const { isHome, opponentAbbr, playerTeamAbbr } = deriveMatchupContext(prop, logs, rosterMap)
     const defStats = opponentAbbr ? (defMap.get(opponentAbbr) ?? null) : null
@@ -715,13 +688,22 @@ async function runEnrichment(force = false) {
     return scoreProps(prop, logs, null, ctx)
   })
 
+  // ── Choose the day's LOCKs (lib/lock-model.ts) ────────────────────────────
+  // Only on a full rescore: a partial run doesn't see every line.
+  const lockResult = force ? await chooseLocks(scored, logsMap, new Set([
+    ...outMap.keys(),
+    ...[...injuryMap].filter(([, i]) => i.status === 'out' || i.status === 'doubtful').map(([name]) => name),
+  ])) : null
+  const updates = lockResult?.rows ?? scored
+
   // ── Batch-upsert main props to Supabase ──────────────────────────────────
   let enriched = 0
   const BATCH = 200
   // Inject prev_confidence_score from snapshot taken before the force-wipe
   const updatesWithPrev = updates.map((u) => ({
     ...u,
-    prev_confidence_score: (u.id && prevScoreMap.has(u.id)) ? prevScoreMap.get(u.id) : (u as unknown as Record<string, unknown>).prev_confidence_score ?? null,
+    // A LOCK's score is a probability, so an arrow against the earlier raw score would mean nothing.
+    prev_confidence_score: u.confidence_label === 'LOCK' ? null : (u.id && prevScoreMap.has(u.id)) ? prevScoreMap.get(u.id) : (u as unknown as Record<string, unknown>).prev_confidence_score ?? null,
   }))
   for (let i = 0; i < updatesWithPrev.length; i += BATCH) {
     const batch = updatesWithPrev.slice(i, i + BATCH)
@@ -730,122 +712,6 @@ async function runEnrichment(force = false) {
       .upsert(batch, { onConflict: 'id' })
     if (!upsertError) enriched += batch.length
     else console.error('[/api/enrich] Upsert error:', upsertError.message)
-  }
-
-  // ── Score alt lines from prop_alts ────────────────────────────────────────
-  const altRows: Record<string, unknown>[] = []
-  let altFrom = 0
-  while (true) {
-    const { data: page } = await supabase
-      .from('prop_alts')
-      .select('*')
-      .is('confidence_score', null)
-      .order('id')
-      .range(altFrom, altFrom + PAGE - 1)
-    if (!page || page.length === 0) break
-    altRows.push(...page)
-    if (page.length < PAGE) break
-    altFrom += PAGE
-  }
-
-  // Build main line lookup so easier alt lines get a score boost.
-  // Without this, the trend factor gets dampened for very easy lines (high baseline
-  // hit rate → less room to show momentum), causing "safer" alts to score lower
-  // than the main line. We add +2 pts per step easier to correct for this.
-  const mainLineMap = new Map<string, number>()
-  for (const p of props) {
-    mainLineMap.set(`${p.player_name}|${p.stat_type}|${p.direction}`, p.line)
-  }
-  const ALT_STEP: Record<string, number> = {
-    points: 2, pra: 2, rebounds: 1, assists: 1, steals: 1, blocks: 1, three_pointers: 1,
-  }
-
-  let enrichedAlts = 0
-  if (altRows.length > 0) {
-    const altUpdates = altRows.map((alt) => {
-      const pseudoProp: Prop = {
-        player_id:      0,
-        player_name:    alt.player_name as string,
-        team:           'TBD',
-        opponent:       'TBD',
-        game_id:        alt.game_id as string,
-        stat_type:      alt.stat_type as StatType,
-        line:           alt.line as number,
-        direction:      alt.direction as Direction,
-        odds:           alt.odds as number | undefined,
-        home_team:      alt.home_team as string | undefined,
-        away_team:      alt.away_team as string | undefined,
-        commence_time:  alt.commence_time as string | undefined,
-      }
-      const logs = logsMap.get(normalizePlayerName(pseudoProp.player_name)) ?? []
-      const { isHome, opponentAbbr, playerTeamAbbr } = deriveMatchupContext(pseudoProp, logs, rosterMap)
-      const defStats = opponentAbbr ? (defMap.get(opponentAbbr) ?? null) : null
-      const homeAbbr = pseudoProp.home_team ? (TEAM_ABBR[pseudoProp.home_team] ?? null) : null
-      const awayAbbr = pseudoProp.away_team ? (TEAM_ABBR[pseudoProp.away_team] ?? null) : null
-      const spreadKey     = homeAbbr && awayAbbr ? `${homeAbbr}|${awayAbbr}` : null
-      const altGameOdds   = spreadKey ? (spreadMap.get(spreadKey) ?? null) : null
-      const spread        = altGameOdds?.spread ?? null
-      const gameTotal     = altGameOdds?.total  ?? null
-      const playerStatus  = injuryMap.get(normalizePlayerName(pseudoProp.player_name))?.status ?? 'active'
-      const injuredTeammates: InjuredTeammate[] = []
-      if (playerTeamAbbr) {
-        const teammates = (teamToPropPlayers.get(playerTeamAbbr) ?? []).filter((n) => n !== pseudoProp.player_name)
-        for (const tName of teammates) {
-          const tInjury = injuryMap.get(normalizePlayerName(tName))
-          if (!tInjury || tInjury.status === 'active') continue
-          injuredTeammates.push({ name: tName, status: tInjury.status, impactScore: 1 / Math.max(teammates.length + 1, 1) })
-        }
-      }
-      const altSeasonStats = seasonMap.get(normalizePlayerName(pseudoProp.player_name)) ?? null
-      const altPosition    = positionMap.get(normalizePlayerName(pseudoProp.player_name)) ?? inferPlayerPosition(altSeasonStats)
-      const altDvpStats    = opponentAbbr ? (dvpMap.get(opponentAbbr) ?? null) : null
-      const altB2B         = opponentAbbr ? yesterdayTeams.has(opponentAbbr) : false
-      const altHomeAbbr    = pseudoProp.home_team ? (TEAM_ABBR[pseudoProp.home_team] ?? null) : null
-      const altAwayAbbr    = pseudoProp.away_team ? (TEAM_ABBR[pseudoProp.away_team] ?? null) : null
-      const altHomePace    = altHomeAbbr ? (defMap.get(altHomeAbbr)?.pace ?? null) : null
-      const altAwayPace    = altAwayAbbr ? (defMap.get(altAwayAbbr)?.pace ?? null) : null
-
-      const ctx: ScoringContext = {
-        defStats, isHome, opponentAbbr, spread, gameTotal, playerStatus, injuredTeammates,
-        seasonStats:    altSeasonStats,
-        playerBias:     biasMap.get(`${normalizePlayerName(pseudoProp.player_name)}|${pseudoProp.stat_type}`) ?? null,
-        opponentLeak:   opponentAbbr ? (leakMap.get(`${opponentAbbr}|${pseudoProp.stat_type}`) ?? null) : null,
-        dvpStats:       altDvpStats,
-        playerPosition: altPosition,
-        opponentOnB2B:  altB2B,
-        homePace:       altHomePace,
-        awayPace:       altAwayPace,
-        simThreePm:     pseudoProp.stat_type === 'three_pointers' && opponentAbbr
-                          ? (simMap.get(`${normalizePlayerName(pseudoProp.player_name)}|${opponentAbbr}`) ?? null)
-                          : null,
-      }
-      const scored = scoreProps(pseudoProp, logs, null, ctx)
-
-      // Line-easiness adjustment: for alt lines easier than the main line,
-      // add +2 pts per step so "safer" alts always score >= the main line score.
-      const mainKey = `${pseudoProp.player_name}|${pseudoProp.stat_type}|${pseudoProp.direction}`
-      const mainLine = mainLineMap.get(mainKey)
-      let adjScore = scored.confidence_score
-      if (mainLine != null) {
-        const step = ALT_STEP[pseudoProp.stat_type] ?? 1
-        const rawShift = pseudoProp.direction === 'over'
-          ? mainLine - pseudoProp.line   // positive = alt is lower = easier for OVER
-          : pseudoProp.line - mainLine   // positive = alt is higher = easier for UNDER
-        const stepsEasier = rawShift / step
-        if (stepsEasier > 0) {
-          adjScore = Math.min(scored.confidence_score + stepsEasier * 2, 99)
-        }
-      }
-
-      return { ...alt, confidence_score: adjScore, confidence_label: getLabel(adjScore, pseudoProp.stat_type, logs.length).label }
-    })
-
-    for (let i = 0; i < altUpdates.length; i += BATCH) {
-      const batch = altUpdates.slice(i, i + BATCH)
-      const { error } = await supabase.from('prop_alts').upsert(batch, { onConflict: 'id' })
-      if (!error) enrichedAlts += batch.length
-      else console.error('[/api/enrich] prop_alts upsert error:', error.message)
-    }
   }
 
   // ── Auto-snapshot enriched props to prop_history ─────────────────────────
@@ -888,12 +754,22 @@ async function runEnrichment(force = false) {
   }
   console.log(`[/api/enrich] Snapshotted ${snapshotted} props to prop_history for ${fallbackDate}`)
 
+  // A LOCK withdrawn before tip-off isn't graded; clearing the label takes it off the record.
+  if (lockResult && lockResult.dropped.length > 0) {
+    const { error } = await supabase.from('prop_history')
+      .update({ confidence_label: null, confidence_score: null, risk_tier: null })
+      .in('id', lockResult.dropped).gt('commence_time', new Date().toISOString())
+    if (error) logger.error('[/api/enrich] clearing withdrawn LOCKs failed', { error: error.message })
+  }
+
   // Freeze each LOCK/PLAY pick the first time it appears (ignoreDuplicates keeps
   // the first line and price), so it can be compared with the closing line later.
   const nowMs = Date.now()
   const pickRows = historyRows
     .filter((r) => (r.confidence_label === 'LOCK' || r.confidence_label === 'PLAY')
       && (!r.commence_time || new Date(r.commence_time as string).getTime() > nowMs))
+    // One row per player, stat and side: the LOCK wins over the main line.
+    .sort((a, b) => Number(b.confidence_label === 'LOCK') - Number(a.confidence_label === 'LOCK'))
     .map((r) => ({
       game_date: r.game_date, player_name: r.player_name, stat_type: r.stat_type, direction: r.direction,
       line: r.line, odds: r.odds, confidence_label: r.confidence_label,
@@ -913,9 +789,10 @@ async function runEnrichment(force = false) {
   await releaseEnrichLock()
 
   return {
-    message: `Enriched ${enriched} props + ${enrichedAlts} alt lines`,
+    message: `Enriched ${enriched} props, ${lockResult?.locks ?? 0} LOCKs`,
     enriched,
-    enrichedAlts,
+    locks: lockResult?.locks ?? null,
+    pricedAlts: lockResult?.pricedAlts ?? null,
     snapshotted,
     total: props.length,
     playersWithGameLogs: playersWithLogs,

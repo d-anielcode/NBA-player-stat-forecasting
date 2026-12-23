@@ -145,7 +145,8 @@ export async function gradeLeague(req: Request, cfg: GradeConfig) {
     const dedupMap = new Map<string, Record<string, unknown>>()
     for (const g of grades) {
       const key = `${g.game_date}|${g.player_name}|${g.stat_type}|${g.line}|${g.direction}`
-      if (!dedupMap.has(key)) dedupMap.set(key, g)
+      // Two books can carry the same line; if one row is the LOCK, the grade is the LOCK's.
+      if (!dedupMap.has(key) || g.confidence_label === 'LOCK') dedupMap.set(key, g)
     }
     const deduped = [...dedupMap.values()]
 

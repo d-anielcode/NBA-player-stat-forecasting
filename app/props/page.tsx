@@ -1,4 +1,5 @@
-import { supabase } from '@/lib/supabase'
+import { supabase, paginatedSelect } from '@/lib/supabase'
+import { uniqueProps } from '@/lib/dedup'
 import { PropsTable } from '@/components/PropsTable'
 import { loadLineupMap } from '@/lib/lineups'
 import { PageHero } from '@/components/layout/PageHero'
@@ -6,6 +7,11 @@ import { StatTile } from '@/components/layout/StatTile'
 import type { AltLine, Prop, PropWithAlts } from '@/types'
 
 export const dynamic = 'force-dynamic'
+export const metadata = { title: 'All props' }
+
+// Only what the table shows: every column of ~1,800 props made this page 11 MB.
+const COLUMNS = 'id, player_name, game_id, stat_type, line, direction, odds, sportsbook, opening_line, '
+  + 'confidence_score, confidence_label, confidence_reason, prev_confidence_score, home_team, away_team'
 
 async function getProps(): Promise<PropWithAlts[]> {
   const now = new Date().toISOString()
@@ -17,62 +23,43 @@ async function getProps(): Promise<PropWithAlts[]> {
   while (true) {
     const { data, error } = await supabase
       .from('props')
-      .select('*')
+      .select(COLUMNS)
       .or(`commence_time.is.null,commence_time.gt.${now}`)
       .order('confidence_score', { ascending: false, nullsFirst: false })
       .order('id')
       .range(from, from + PAGE - 1)
     if (error) { console.error('[props] Supabase error:', error.message); break }
     if (!data || data.length === 0) break
-    allRows.push(...(data as Prop[]))
+    allRows.push(...(data as unknown as Prop[]))
     if (data.length < PAGE) break
     from += PAGE
   }
 
   if (allRows.length === 0) return []
 
-  // Deduplicate: same player + stat + line → keep highest confidence
-  const bestMap = new Map<string, Prop>()
-  for (const p of allRows) {
-    const key = `${p.player_name}|${p.stat_type}|${p.line}|${p.direction}`
-    const existing = bestMap.get(key)
-    if (!existing || (p.confidence_score ?? 0) > (existing.confidence_score ?? 0)) {
-      bestMap.set(key, p)
-    }
-  }
-  const deduped = [...bestMap.values()]
-
-  // Sort by tier first (LOCK > PLAY > FADE), then by score within tier
-  const TIER_ORDER: Record<string, number> = { LOCK: 0, PLAY: 1, FADE: 2 }
-  deduped.sort((a, b) => {
-    const ta = TIER_ORDER[a.confidence_label ?? ''] ?? 4
-    const tb = TIER_ORDER[b.confidence_label ?? ''] ?? 4
-    if (ta !== tb) return ta - tb
-    return (b.confidence_score ?? 0) - (a.confidence_score ?? 0)
-  })
+  const deduped = uniqueProps(allRows)
 
   // Fetch alt lines for these games — paginated to avoid 1000-row Supabase default limit
   const gameIds = [...new Set(allRows.map((p) => p.game_id).filter(Boolean))]
-  const altRows: (AltLine & { player_name: string; stat_type: string; game_id: string })[] = []
-  let altFrom = 0
-  const ALT_PAGE = 1000
-  while (true) {
-    const { data: altPage } = await supabase
+  const altsByProp = new Map<string, AltLine[]>()
+  const altRows = await paginatedSelect<AltLine & { player_name: string; stat_type: string }>(
+    (from, to) => supabase
       .from('prop_alts')
-      .select('*')
+      .select('player_name, stat_type, line, direction, odds')
       .in('game_id', gameIds)
       .order('id')
-      .range(altFrom, altFrom + ALT_PAGE - 1)
-    if (!altPage || altPage.length === 0) break
-    altRows.push(...(altPage as typeof altRows))
-    if (altPage.length < ALT_PAGE) break
-    altFrom += ALT_PAGE
+      .range(from, to),
+    { context: 'props page: alternate lines' },
+  ).catch(() => [])
+  for (const { player_name, stat_type, ...alt } of altRows) {
+    const key = `${player_name}|${stat_type}|${alt.direction}`
+    altsByProp.set(key, [...(altsByProp.get(key) ?? []), alt])
   }
 
   return deduped.map((p) => ({
     ...p,
-    altLines: altRows
-      .filter((a) => a.player_name === p.player_name && a.stat_type === p.stat_type && a.direction === p.direction)
+    altLines: (altsByProp.get(`${p.player_name}|${p.stat_type}|${p.direction}`) ?? [])
+      .filter((a) => a.line !== p.line)
       .sort((a, b) => a.line - b.line),
   }))
 }

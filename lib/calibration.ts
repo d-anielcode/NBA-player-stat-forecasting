@@ -31,6 +31,7 @@
  */
 
 import calibrationTable from '@/lib/calibration-table.json'
+import { LOCK_MODEL_START } from '@/lib/lock-model'
 
 interface CalibrationTable {
   version?:      string
@@ -74,8 +75,13 @@ function interpolate(lookup: number[], rawScore: number): number {
  * whole table is malformed.
  *
  * Linear-interpolated between integer grid points; clamped to [0, 100].
+ *
+ * LOCKs from LOCK_MODEL_START on store the LOCK model's probability, not a raw
+ * score, and are returned as they are. Pass `label` for any row that can be a LOCK,
+ * and `gameDate` for past rows (without it the row is taken to be current).
  */
-export function applyCalibration(rawScore: number, statType?: string): number {
+export function applyCalibration(rawScore: number, statType?: string, label?: string | null, gameDate?: string): number {
+  if (isLockModel(label, gameDate)) return rawScore
   if (statType && PER_STAT[statType]?.length === 101) {
     return interpolate(PER_STAT[statType], rawScore)
   }
@@ -87,9 +93,16 @@ export function applyCalibration(rawScore: number, statType?: string): number {
 export function calibratedPct(
   rawScore: number | null | undefined,
   statType?: string,
+  label?: string | null,
+  gameDate?: string,
 ): number | null {
   if (rawScore == null) return null
-  return Math.round(applyCalibration(rawScore, statType))
+  return Math.round(applyCalibration(rawScore, statType, label, gameDate))
+}
+
+/** True for a LOCK chosen by lib/lock-model.ts (every LOCK since it went live). */
+export function isLockModel(label?: string | null, gameDate?: string): boolean {
+  return label === 'LOCK' && (!gameDate || gameDate >= LOCK_MODEL_START)
 }
 
 /** Metadata about the calibration fit, for "trained on N props from X to Y" UX. */
@@ -149,12 +162,12 @@ export function calibrationWindowEnd(): string {
 /** Score-calibration check on props graded AFTER the calibration's fitting window.
  *  Bucketing the same props the curve was fitted on would match by construction. */
 export function outOfSampleBuckets<B extends { label: string; min: number; max: number }>(
-  rows: Array<{ confidence_score: number; stat_type: string; hit: boolean; game_date: string }>,
+  rows: Array<{ confidence_score: number; confidence_label?: string | null; stat_type: string; hit: boolean; game_date: string }>,
   buckets: B[],
 ): { buckets: Array<B & { hits: number; total: number }>; after: string; sampleSize: number } {
   const after = calibrationWindowEnd()
   const oos = rows.filter((r) => r.game_date > after)
-  const withCal = oos.map((r) => ({ hit: r.hit, cal: applyCalibration(r.confidence_score, r.stat_type) }))
+  const withCal = oos.map((r) => ({ hit: r.hit, cal: applyCalibration(r.confidence_score, r.stat_type, r.confidence_label, r.game_date) }))
   return {
     buckets: buckets.map((b) => {
       const inBucket = withCal.filter((r) => r.cal >= b.min && r.cal <= b.max)

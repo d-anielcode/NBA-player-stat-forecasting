@@ -5,6 +5,7 @@ import { MarketsHeader, MIN_RECORD_N, ModelPicksDisclosure, PickCard, TextLink }
 import { StatTile } from '@/components/layout/StatTile'
 
 export const dynamic = 'force-dynamic'
+export const metadata = { title: 'Prediction markets' }
 
 export default async function MarketsHome() {
   const [picks, logged] = await Promise.all([

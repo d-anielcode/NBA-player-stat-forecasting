@@ -1,8 +1,10 @@
 import { supabase } from '@/lib/supabase'
 import { playerNameVariants } from '@/lib/player-aliases'
+import { uniqueProps } from '@/lib/dedup'
 import { normalizePlayerName } from '@/lib/lineups'
 import { ConfidenceBadge } from '@/components/ConfidenceBadge'
-import { tierTargets } from '@/lib/calibration'
+import { tierTargets, isLockModel } from '@/lib/calibration'
+import { LOCK_MIN_P } from '@/lib/lock-model'
 import Link from 'next/link'
 import { PageHero } from '@/components/layout/PageHero'
 import { StatTile } from '@/components/layout/StatTile'
@@ -10,6 +12,7 @@ import type { Prop, StatType, Direction, ConfidenceLabel } from '@/types'
 
 // Revalidate every 30 min — streak/accuracy data only changes with daily prop+log refresh
 export const revalidate = 1800
+export const metadata = { title: 'Trends' }
 
 // ---- Types ----
 
@@ -86,20 +89,6 @@ function l10HitRate(
   return hits / eligible.length
 }
 
-function deduplicateProps(props: Prop[]): Prop[] {
-  const best = new Map<string, Prop>()
-  for (const prop of props) {
-    const key = `${prop.player_name}|${prop.stat_type}|${prop.line}`
-    const existing = best.get(key)
-    if (!existing || (prop.confidence_score ?? 0) > (existing.confidence_score ?? 0)) {
-      best.set(key, prop)
-    }
-  }
-  return [...best.values()].sort(
-    (a, b) => (b.confidence_score ?? 0) - (a.confidence_score ?? 0),
-  )
-}
-
 function formatGameTime(iso: string | undefined | null): string {
   if (!iso) return ''
   const d = new Date(iso)
@@ -169,7 +158,7 @@ async function getStreaks(hot: boolean): Promise<StreakEntry[]> {
     if (data.length < PAGE) break
     from += PAGE
   }
-  const props = deduplicateProps(allRows)
+  const props = uniqueProps(allRows)
   const playerNames = [...new Set(props.map((p) => p.player_name))]
   const logsMap = await loadLogsMap(playerNames)
 
@@ -209,7 +198,7 @@ async function getTierAccuracy(): Promise<TierAccuracy[]> {
   while (true) {
     const { data, error } = await supabase
       .from('prop_grades')
-      .select('confidence_label, hit')
+      .select('confidence_label, hit, game_date')
       .not('confidence_label', 'is', null)
       .not('hit', 'is', null)
       .gte('game_date', cutoff)
@@ -233,6 +222,8 @@ async function getTierAccuracy(): Promise<TierAccuracy[]> {
   for (const row of gradeRows) {
     const label = row.confidence_label as string
     if (!(label in tally)) continue
+    // Only LOCKs from the current model: older ones were a different, coin-flip-line rule.
+    if (label === 'LOCK' && !isLockModel(label, row.game_date as string)) continue
     tally[label].total++
     if (row.hit === true) tally[label].hits++
   }
@@ -256,10 +247,10 @@ function hitRateColor(rate: number): string {
 }
 
 function tierTargetRate(label: ConfidenceLabel): number | null {
-  // The hit-rate targets LOCK/PLAY thresholds are derived from (calibration table).
+  // LOCK: the model's own bar. PLAY: the target its score threshold is derived from.
   // FADE (and legacy LEAN) have no target: FADE means "no pick".
   const t = tierTargets()
-  return label === 'LOCK' ? t.LOCK : label === 'PLAY' ? t.PLAY : null
+  return label === 'LOCK' ? LOCK_MIN_P : label === 'PLAY' ? t.PLAY : null
 }
 
 const TIER_COLORS: Record<ConfidenceLabel, string> = {

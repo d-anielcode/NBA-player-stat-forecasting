@@ -3,6 +3,7 @@ import { fetchEspnRosters, resolvePlayerTeam } from '@/lib/rosters'
 import GamePropsTable from '@/components/GamePropsTable'
 import { loadLineupMap } from '@/lib/lineups'
 import Link from 'next/link'
+import { notFound } from 'next/navigation'
 import { PageHero } from '@/components/layout/PageHero'
 import { StatTile } from '@/components/layout/StatTile'
 import { TEAM_ABBR } from '@/lib/team-abbr'
@@ -23,6 +24,7 @@ function getStatRank(row: Record<string, number | null>, stat: StatType): number
 }
 
 export const revalidate = 0
+export const metadata = { title: 'Game props' }
 
 async function getGameProps(gameId: string): Promise<PropWithAlts[]> {
   const [{ data, error }, { data: alts }] = await Promise.all([
@@ -228,6 +230,7 @@ export default async function GamePage({
   const { id } = await params
   const gameId = decodeURIComponent(id)
   const props = await getGameProps(gameId)
+  if (props.length === 0) notFound()
   const uniquePropPlayers = [...new Set(props.map((p) => p.player_name))]
   // Pull today's lineup map alongside the other async loads. Same date logic
   // as the lineup cron (ET game date). Falls back to empty Map on error.

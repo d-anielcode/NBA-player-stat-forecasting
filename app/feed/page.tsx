@@ -8,6 +8,7 @@ import { StatTile } from '@/components/layout/StatTile'
 import { etYmd } from '@/lib/game-day'
 
 export const dynamic = 'force-dynamic'
+export const metadata = { title: 'Feed' }
 
 const STAT_LABELS: Record<string, string> = {
   points:         'PTS',
@@ -143,12 +144,12 @@ function legacyNames(text: string): string {
 }
 
 /** Product of each leg's calibrated hit rate, or null when a leg has no score. */
-function modelParlayProb(legs: FeedLeg[]): number | null {
+function modelParlayProb(legs: FeedLeg[], gameDate: string): number | null {
   if (!legs.length) return null
   let p = 1
   for (const l of legs) {
     if (l.confidence_score == null) return null
-    p *= applyCalibration(l.confidence_score, l.stat_type) / 100
+    p *= applyCalibration(l.confidence_score, l.stat_type, l.confidence_label, gameDate) / 100
   }
   return p
 }
@@ -348,7 +349,7 @@ export default async function FeedPage() {
 
                 {/* Card header */}
                 {(() => {
-                  const prob = modelParlayProb(parlay.legs as FeedLeg[])
+                  const prob = modelParlayProb(parlay.legs as FeedLeg[], parlay.game_date)
                   const pct = prob != null ? Math.round(prob * 100) : null
                   return (
                     <div className="px-4 pt-4 pb-3 border-b border-white/[0.06] flex items-start justify-between gap-3 bg-gradient-to-b from-white/[0.03] to-transparent">
@@ -418,7 +419,7 @@ export default async function FeedPage() {
                         )}
                         {leg.confidence_label && (
                           <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${labelStyle(leg.confidence_label)}`}>
-                            {calibratedPct(leg.confidence_score, leg.stat_type) ?? ''} {leg.confidence_label}
+                            {calibratedPct(leg.confidence_score, leg.stat_type, leg.confidence_label, parlay.game_date) ?? ''} {leg.confidence_label}
                           </span>
                         )}
                       </div>

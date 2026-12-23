@@ -4,8 +4,8 @@ import { useState, useRef, useEffect } from 'react'
 import type { ConfidenceLabel } from '@/types'
 
 const TIPS: Record<ConfidenceLabel, string> = {
-  LOCK: 'Highest confidence pick. The model sees strong agreement across multiple factors \u2014 66%+ historical hit rate.',
-  PLAY: 'Strong conviction pick. Most factors align, but not as dominant as a LOCK \u2014 55%+ hit rate.',
+  LOCK: 'At least a 75% chance to hit, up to 5 a day. Usually an easier line at a lower payout, around -300.',
+  PLAY: 'A pick at the regular line. PLAYs have hit about 56% of the time.',
   LEAN: 'Slight statistical edge. Around 50% hit rate \u2014 useful for research, not for betting alone.',
   FADE: 'Model says avoid. Factors disagree or point against this prop \u2014 below 50% expected hit rate.',
 }

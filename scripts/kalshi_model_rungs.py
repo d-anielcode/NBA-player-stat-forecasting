@@ -28,11 +28,10 @@ if __name__ == '__main__':
     if not markets:
         print("kalshi_model_rungs: no ladder markets today"); sys.exit(0)
     start, end = et_day_window(today)
-    scored = []
-    for table in ("props", "prop_alts"):
-        scored += sb.select_all(table, f"select={SCORED_COLS}&confidence_score=not.is.null"
-                                       f"&stat_type=in.({stats})&commence_time=gte.{quote(start)}"
-                                       f"&commence_time=lt.{quote(end)}&order=id")
+    # LOCK rows store a probability, not a raw score to calibrate (lib/lock-model.ts).
+    scored = sb.select_all("props", f"select={SCORED_COLS}&confidence_score=not.is.null&confidence_label=neq.LOCK"
+                                    f"&stat_type=in.({stats})&commence_time=gte.{quote(start)}"
+                                    f"&commence_time=lt.{quote(end)}&order=id")
     names = sorted({r["player_name"] for r in scored})
     since = (today - timedelta(days=LOG_LOOKBACK_DAYS)).isoformat()
     logs = []

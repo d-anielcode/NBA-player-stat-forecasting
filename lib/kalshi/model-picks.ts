@@ -89,16 +89,18 @@ export function matchPicks(markets: MarketRow[], scored: ScoredLine[]): ModelPic
     const price = side === 'yes' ? ask : round(1 - bid, 4)
     if (price < MIN_PRICE || price > MAX_PRICE) continue
 
-    const modelP = applyCalibration(s.confidence_score, s.stat_type) / 100
+    const modelP = applyCalibration(s.confidence_score, s.stat_type, s.confidence_label) / 100
     const fee = kalshiFee(price)
     const edge = modelP - (price + fee)
     if (!(edge > 0 && edge <= MAX_MODEL_MARKET_GAP)) continue
 
     const id = `${m.ticker}|${side}`
     const prev = best.get(id)
-    if (prev && prev.score >= s.confidence_score) continue
+    // A LOCK's score is a probability, so it can't be compared with a PLAY's: the LOCK wins.
+    const score = s.confidence_label === 'LOCK' ? 1000 : s.confidence_score
+    if (prev && prev.score >= score) continue
     best.set(id, {
-      score: s.confidence_score,
+      score,
       pick: {
         ticker: m.ticker, side, player: m.player, stat: m.stat, strike: Number(m.strike),
         game_date: m.game_date, away: m.away, home: m.home, tier: s.confidence_label, kind: 'exact',

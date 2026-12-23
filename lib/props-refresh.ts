@@ -5,7 +5,7 @@ import { supabase, isCacheStale, paginatedSelect } from '@/lib/supabase'
 import { fetchTodaysNBAEvents, fetchTodaysWNBAEvents, fetchAllPropsForEvents, type NBAEvent } from '@/lib/odds-api'
 import { requireCronAuth } from '@/lib/api-auth'
 import { logger } from '@/lib/logger'
-import { deduplicatePropsWithAlts } from '@/lib/dedup'
+import { bestAlternates, deduplicatePropsWithAlts } from '@/lib/dedup'
 import type { Prop } from '@/types'
 
 export interface LeaguePropConfig {
@@ -121,28 +121,22 @@ async function fetchAndCacheFreshProps(cfg: LeaguePropConfig): Promise<Prop[]> {
     const { error: sweepErr } = await supabase.from(cfg.propsTable).delete().lt('cached_at', now)
     if (sweepErr) logger.warn(`[/api/props ${cfg.league}] sweep old props failed`, { error: sweepErr.message })
 
-    const STEP: Record<string, number> = {
-      points: 2, pra: 2, rebounds: 1, assists: 1, steals: 1, blocks: 1, three_pointers: 1,
-    }
-    const allAltRows = mainProps.flatMap((p) => {
-      const step = STEP[p.stat_type] ?? 1
-      return [-1, 1]
-        .map((n) => Math.round((p.line + n * step) * 2) / 2)
-        .filter((altLine) => altLine >= 0.5)
-        .map((altLine) => ({
-          player_name:   p.player_name,
-          stat_type:     p.stat_type,
-          direction:     p.direction,
-          game_id:       p.game_id,
-          line:          altLine,
-          odds:          null,
-          sportsbook:    null,
-          home_team:     p.home_team ?? null,
-          away_team:     p.away_team ?? null,
-          commence_time: p.commence_time ?? null,
-          cached_at:     now,
-        }))
-    })
+    // Every other line the books price, at its best price: what LOCKs are chosen from.
+    const allAltRows = bestAlternates(deduped, mainProps).map((p) => ({
+      player_name:      p.player_name,
+      stat_type:        p.stat_type,
+      direction:        p.direction,
+      game_id:          p.game_id,
+      line:             p.line,
+      odds:             p.odds,
+      sportsbook:       p.sportsbook ?? null,
+      home_team:        p.home_team ?? null,
+      away_team:        p.away_team ?? null,
+      commence_time:    p.commence_time ?? null,
+      confidence_score: null,
+      confidence_label: null,
+      cached_at:        now,
+    }))
     for (let i = 0; i < allAltRows.length; i += BATCH) {
       const { error } = await supabase.from(cfg.altsTable).upsert(allAltRows.slice(i, i + BATCH), { onConflict: 'player_name,stat_type,line,direction' })
       if (error) console.error(`[/api/props ${cfg.league}] prop_alts upsert error:`, error.message)
