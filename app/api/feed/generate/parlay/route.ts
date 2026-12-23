@@ -38,6 +38,7 @@ import { detectChanges, type ChangeReport } from '@/lib/change-detection'
 import { ev as computeEv, americanToDecimal } from '@/lib/ev'
 import { TEAM_ABBR, normalizeTeamAbbr } from '@/lib/team-abbr'
 import { fetchEspnRosters, resolvePlayerTeam } from '@/lib/rosters'
+import { expireResultsCache } from '@/lib/cache-tags'
 
 const adminClient = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -804,7 +805,14 @@ export async function GET(req: Request) {
   return POST(req)
 }
 
+// New or replaced parlays show on /performance, whose loaders are cached.
 export async function POST(req: Request) {
+  const res = await generateParlays(req)
+  if (res.ok) expireResultsCache()
+  return res
+}
+
+async function generateParlays(req: Request) {
   const authError = requireCronAuth(req)
   if (authError) return authError
   const url      = new URL(req.url)

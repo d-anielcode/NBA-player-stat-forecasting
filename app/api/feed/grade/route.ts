@@ -22,6 +22,7 @@ import { supabase }      from '@/lib/supabase'
 import { gradeParlay, logKey, type LegGrade, type ParlayLeg } from '@/lib/parlay-grade'
 import { requireCronAuth } from '@/lib/api-auth'
 import { logger } from '@/lib/logger'
+import { expireResultsCache } from '@/lib/cache-tags'
 
 const adminClient = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -135,6 +136,8 @@ export async function POST(req: Request) {
 
     const summary = { hit: 0, miss: 0, void: 0 }
     for (const g of grades) summary[g.result]++
+
+    if (updated > 0) expireResultsCache()
 
     return NextResponse.json({
       message: `Graded ${updated} parlay(s)`,

@@ -11,6 +11,7 @@ import { createClient } from '@supabase/supabase-js'
 import { supabase }     from '@/lib/supabase'
 import { requireCronAuth } from '@/lib/api-auth'
 import { logger } from '@/lib/logger'
+import { expireResultsCache } from '@/lib/cache-tags'
 
 const adminClient = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -27,7 +28,14 @@ function toEasternDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
 }
 
+// A new daily pick shows on /performance, whose loaders are cached.
 export async function GET(req: Request) {
+  const res = await generateStreak(req)
+  if (res.ok) expireResultsCache()
+  return res
+}
+
+async function generateStreak(req: Request) {
   const authError = requireCronAuth(req)
   if (authError) return authError
 

@@ -13,6 +13,7 @@ import type { Prop, StatType } from '@/types'
 import { requireCronAuth } from '@/lib/api-auth'
 import { logger } from '@/lib/logger'
 import { recentCompletedGameDates } from '@/lib/results-dates'
+import { expireResultsCache } from '@/lib/cache-tags'
 
 export const maxDuration = 120
 
@@ -214,8 +215,9 @@ export async function GET(req: Request) {
     if (authError) return authError
     try {
       const forDate = url.searchParams.get('date')
-      if (forDate) return NextResponse.json(await calculateResults(forDate))
-      return NextResponse.json(await calculateRecent())
+      const body = forDate ? await calculateResults(forDate) : await calculateRecent()
+      expireResultsCache()
+      return NextResponse.json(body)
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Unknown error'
       return NextResponse.json({ error: msg }, { status: 500 })
@@ -238,7 +240,9 @@ export async function POST(req: Request) {
   if (authError) return authError
 
   try {
-    return NextResponse.json(await calculateRecent())
+    const body = await calculateRecent()
+    expireResultsCache()
+    return NextResponse.json(body)
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Unknown error'
     logger.error('[/api/results] Error', { err: msg })
