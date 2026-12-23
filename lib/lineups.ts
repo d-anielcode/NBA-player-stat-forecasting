@@ -35,6 +35,8 @@
  * single page hit twice a day, no parallel requests.
  */
 
+import { normalizeEspnName } from '@/lib/player-aliases'
+
 export type LineupStatus = 'confirmed' | 'expected' | 'projected' | 'unknown'
 
 export interface LineupStarter {
@@ -195,13 +197,17 @@ export function lineupContextFor(
  * straight ASCII apostrophe, missing De'Aaron Fox (U+2019) and Dončić.
  */
 export function normalizePlayerName(s: string): string {
-  return s
+  const [last, first] = s.split(',').map((x) => x.trim())
+  // Odds feed sometimes sends "Green, Jalen"; "Kevin Porter, Jr." is a suffix, not a first name.
+  const ordered = first && !/^(jr|sr|ii|iii|iv)\.?$/i.test(first) ? `${first} ${last}` : s
+  return normalizeEspnName(ordered)
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')          // strip combining diacritics
     .toLowerCase()
     .replace(/[.,'‘’]/g, '')        // straight + curly apostrophes
     .replace(/\s+/g, ' ')
     .trim()
+    .replace(/ (jr|sr|ii|iii|iv)$/, '')  // sources disagree on suffixes; no two active players differ only by one
 }
 
 function sameName(a: string, b: string): boolean {

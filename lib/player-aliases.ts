@@ -104,6 +104,12 @@ export function playerNameVariants(name: string): string[] {
   const canon = normalizeEspnName(name)
   const out = new Set([name, canon, ...getEspnVariants(name), ...getEspnVariants(canon)])
   for (const group of LOOKUP_EQUIVALENTS) if (group.some((g) => out.has(g))) group.forEach((g) => out.add(g))
+  // Suffix added or dropped: props "Kevin Porter" / logs "Kevin Porter Jr."
+  for (const n of [...out]) {
+    const bare = n.replace(/\s+(Jr\.?|Sr\.?|II|III|IV)$/, '')
+    out.add(bare)
+    if (bare === n) for (const sfx of ['Jr.', 'II', 'III']) out.add(`${n} ${sfx}`)
+  }
   for (const n of [...out]) {
     out.add(strip(n))
     // Suffix with and without period: "Jabari Smith Jr" / "Jabari Smith Jr."

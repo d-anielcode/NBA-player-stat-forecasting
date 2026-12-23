@@ -18,8 +18,8 @@ PHASES = {
         # sim_3pm runs on the user's PC (scripts/run_local_defense.py): its
         # stats.nba.com shot-chart calls time out from GitHub runners.
         Step('enrich', S, 'http', '/api/enrich?force=true', 0, critical=True, coverage='enrich_coverage_early'),
-        Step('streak', S, 'http', '/api/feed/generate/streak', 0),
-        Step('parlay', S, 'http', '/api/feed/generate/parlay', 0),
+        Step('streak', S, 'http', '/api/feed/generate/streak', 0, coverage='picks_saved'),
+        Step('parlay', S, 'http', '/api/feed/generate/parlay', 0, coverage='picks_saved'),
         Step('kalshi_settle', 'kalshi', 'python', 'kalshi_settle.py', -1),
         Step('kalshi_pocket_grade', 'kalshi', 'python', 'kalshi_pocket_grade.py', -1),
         Step('kalshi_model_grade', 'kalshi', 'python', 'kalshi_model_grade.py', -1),
@@ -30,9 +30,12 @@ PHASES = {
     'midday': [
         Step('props', S, 'http', '/api/props?refresh=true', 0, critical=True),
         Step('enrich', S, 'http', '/api/enrich?force=true', 0, critical=True, coverage='enrich_coverage'),
-        Step('parlay_pass2', S, 'http', '/api/feed/generate/parlay?pass=2', 0),
+        # Swaps only parlays whose legs changed; builds the card if there isn't one yet.
+        Step('parlay_pass2', S, 'http', '/api/feed/generate/parlay', 0, coverage='picks_saved'),
         Step('kalshi_ingest', 'kalshi', 'python', 'kalshi_ingest.py', 0),
     ],
+    # Backup for the Vercel crons (/api/slate-refresh?before=180), which log the same
+    # phase and close this gate when they have already run.
     'pretip': [
         Step('lineups', S, 'http', '/api/lineups/fetch', 0),
         Step('props', S, 'http', '/api/props?refresh=true', 0, critical=True),

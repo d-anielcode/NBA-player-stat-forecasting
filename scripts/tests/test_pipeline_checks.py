@@ -100,3 +100,12 @@ def test_local_wnba_defense_only_in_season():
     assert in_season('team defense + DVP', datetime(2027, 1, 5))
     assert not in_season('wnba defense', datetime(2027, 1, 5))
     assert in_season('wnba defense', datetime(2027, 6, 1))
+
+
+def test_picks_saved():
+    from pipeline.checks import picks_saved
+    assert picks_saved({'saved': 4}, 8) is None
+    assert picks_saved({'kept': 4, 'updated': 0}, 8) is None
+    assert picks_saved({'saved': 0, 'scoredCount': 30}, 1) is None          # light slate
+    assert picks_saved({'saved': 0, 'scoredCount': 0}, 0) is None           # no games
+    assert 'no picks' in picks_saved({'message': 'Not enough', 'scoredCount': 0}, 8)

@@ -116,6 +116,9 @@ def run_phase(phase, *, now, http, store, sleep=time.sleep, python=None, dry_run
                 error = checks.enrich_coverage(body or {}, store.games_on(d),
                                                require_spreads=step.coverage == 'enrich_coverage')
                 status = 'failed' if error else 'ok'
+            if status == 'ok' and step.coverage == 'picks_saved':
+                error = checks.picks_saved(body or {}, store.games_on(d))
+                status = 'failed' if error else 'ok'
             if status == 'ok' and step.coverage == 'results_present':
                 error = checks.results_present(store.history_rows(d) > 0, store.grade_rows(d), store.result_rows(d))
                 status = 'failed' if error else 'ok'

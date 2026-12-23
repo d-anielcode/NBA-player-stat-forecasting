@@ -20,6 +20,7 @@ async function getProps(): Promise<PropWithAlts[]> {
       .select('*')
       .or(`commence_time.is.null,commence_time.gt.${now}`)
       .order('confidence_score', { ascending: false, nullsFirst: false })
+      .order('id')
       .range(from, from + PAGE - 1)
     if (error) { console.error('[props] Supabase error:', error.message); break }
     if (!data || data.length === 0) break
@@ -60,6 +61,7 @@ async function getProps(): Promise<PropWithAlts[]> {
       .from('prop_alts')
       .select('*')
       .in('game_id', gameIds)
+      .order('id')
       .range(altFrom, altFrom + ALT_PAGE - 1)
     if (!altPage || altPage.length === 0) break
     altRows.push(...(altPage as typeof altRows))

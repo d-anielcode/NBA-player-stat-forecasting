@@ -4,6 +4,8 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import type { StatType } from '@/types'
 import { requireCronAuth } from '@/lib/api-auth'
+import { paginatedSelect } from '@/lib/paginate'
+import { logKey } from '@/lib/parlay-grade'
 
 export interface GradeConfig {
   league: 'nba' | 'wnba'
@@ -100,31 +102,36 @@ export async function gradeLeague(req: Request, cfg: GradeConfig) {
 
     console.log(`[/api/grade ${cfg.league}] Grading props for ${gradeDate}`)
 
-    let histSel = db.from(cfg.historyTable)
-      .select('player_name, stat_type, line, direction, confidence_label, confidence_score, game_date')
-      .eq('game_date', gradeDate)
-    if (cfg.requireLabel) histSel = histSel.not('confidence_label', 'is', null)
-    const { data: histRows, error: histErr } = await histSel
-    if (histErr) throw new Error(`${cfg.historyTable} read: ${histErr.message}`)
-    if (!histRows || histRows.length === 0) {
+    // Paged: a full slate has 2-4k rows and Supabase returns at most 1000.
+    const histRows = await paginatedSelect<Record<string, unknown>>((from, to) => {
+      const q = db.from(cfg.historyTable)
+        .select('player_name, stat_type, line, direction, confidence_label, confidence_score, game_date')
+        .eq('game_date', gradeDate)
+      return (cfg.requireLabel ? q.not('confidence_label', 'is', null) : q).order('id').range(from, to)
+    }, { context: `${cfg.historyTable} for ${gradeDate}` })
+    if (histRows.length === 0) {
       return NextResponse.json({ message: `No ${cfg.historyTable} rows for ${gradeDate}`, graded: 0 })
     }
 
-    const playerNames = [...new Set(histRows.map((r) => r.player_name as string))]
-    const { data: logRows, error: logErr } = await db
-      .from(cfg.logsTable)
-      .select('player_name, game_date, points, rebounds, assists, steals, blocks, fg3m, pra, minutes')
-      .in('player_name', playerNames)
-      .eq('game_date', gradeDate)
-    if (logErr) throw new Error(`${cfg.logsTable} read: ${logErr.message}`)
+    // The night's full box scores, matched by canonical name: props say "Nikola Jokic",
+    // logs "Nikola Jokić", and an exact match graded those players as "did not play".
+    const logRows = await paginatedSelect<Record<string, unknown>>(
+      (from, to) => db.from(cfg.logsTable)
+        .select('player_name, game_date, points, rebounds, assists, steals, blocks, fg3m, pra, minutes')
+        .eq('game_date', gradeDate).order('id').range(from, to),
+      { context: `${cfg.logsTable} for ${gradeDate}` })
+    if (logRows.length === 0) {
+      // No box scores yet: grading now would record everyone as "did not play".
+      return NextResponse.json({ message: `No ${cfg.logsTable} rows for ${gradeDate} yet`, graded: 0 })
+    }
 
     const logByPlayer = new Map<string, Record<string, unknown>>()
-    for (const row of logRows ?? []) logByPlayer.set(row.player_name as string, row as Record<string, unknown>)
+    for (const row of logRows) logByPlayer.set(logKey(row.player_name as string, gradeDate), row)
 
     const grades: Record<string, unknown>[] = []
     let matched = 0, dnp = 0
     for (const hist of histRows) {
-      const g = gradeProp(hist as Record<string, unknown>, logByPlayer.get(hist.player_name as string))
+      const g = gradeProp(hist, logByPlayer.get(logKey(hist.player_name as string, gradeDate)))
       if (g === null) continue
       grades.push({
         game_date: hist.game_date, player_name: hist.player_name, stat_type: hist.stat_type,
@@ -144,10 +151,11 @@ export async function gradeLeague(req: Request, cfg: GradeConfig) {
 
     const BATCH = 500
     let upserted = 0
+    const errors: string[] = []
     for (let i = 0; i < deduped.length; i += BATCH) {
       const { error } = await db.from(cfg.gradesTable)
         .upsert(deduped.slice(i, i + BATCH), { onConflict: 'game_date,player_name,stat_type,line,direction' })
-      if (error) console.error(`[/api/grade ${cfg.league}] upsert error:`, error.message)
+      if (error) { console.error(`[/api/grade ${cfg.league}] upsert error:`, error.message); errors.push(error.message) }
       else upserted += deduped.slice(i, i + BATCH).length
     }
 
@@ -163,7 +171,7 @@ export async function gradeLeague(req: Request, cfg: GradeConfig) {
       }).catch(() => {})
     }
 
-    return NextResponse.json({ gradeDate, league: cfg.league, graded: matched, dnp, upserted })
+    return NextResponse.json({ gradeDate, league: cfg.league, graded: matched, dnp, upserted, ...(errors.length > 0 && { errors }) })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error'
     console.error(`[/api/grade ${cfg.league}] Error:`, message)

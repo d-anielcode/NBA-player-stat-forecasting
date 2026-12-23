@@ -15,7 +15,7 @@
 // Upserts into prop_history on conflict (id, game_date) — safe to call multiple times.
 
 import { NextResponse } from 'next/server'
-import { supabase }     from '@/lib/supabase'
+import { supabase, paginatedSelect } from '@/lib/supabase'
 import { requireCronAuth } from '@/lib/api-auth'
 import { logger } from '@/lib/logger'
 
@@ -27,19 +27,22 @@ export async function GET(req: Request) {
   try {
     // Load all enriched props (only those with confidence scores are useful for grading).
     // Select only columns that exist in prop_history to avoid schema mismatch errors.
-    const { data: existing, error } = await supabase
-      .from('props')
-      .select('id, player_name, stat_type, direction, line, odds, confidence_score, confidence_label, risk_tier, confidence_reason, commence_time, home_team, away_team, game_id, cached_at')
-      .not('confidence_label', 'is', null)
+    const existing = await paginatedSelect<Record<string, unknown>>(
+      (from, to) => supabase
+        .from('props')
+        .select('id, player_name, stat_type, direction, line, odds, confidence_score, confidence_label, risk_tier, confidence_reason, commence_time, home_team, away_team, game_id, cached_at')
+        .not('confidence_label', 'is', null)
+        .order('id')
+        .range(from, to),
+      { context: 'snapshot props' },
+    )
 
-    if (error) throw new Error(`props read: ${error.message}`)
-
-    if (!existing || existing.length === 0) {
+    if (existing.length === 0) {
       return NextResponse.json({ message: 'No enriched props to snapshot', snapshotted: 0 })
     }
 
     const fallbackDate = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
-    const historyRows = existing.map((p: Record<string, unknown>) => {
+    const historyRows = existing.map((p) => {
       const gameDate = p.commence_time
         ? new Date(p.commence_time as string).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
         : fallbackDate
@@ -61,7 +64,7 @@ export async function GET(req: Request) {
       }
     }
 
-    const dates = [...new Set(historyRows.map((r) => r.game_date as string))].join(', ')
+    const dates = [...new Set(historyRows.map((r) => r.game_date))].join(', ')
     console.log(`[/api/props/snapshot] Snapshotted ${snapshotted} props to prop_history for ${dates}`)
 
     return NextResponse.json({

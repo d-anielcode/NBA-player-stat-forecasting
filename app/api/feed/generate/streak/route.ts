@@ -2,13 +2,16 @@
 // Picks today's single highest-confidence LOCK prop as the daily Prop of the Day.
 // Hit → streak continues. Miss → streak resets.
 // Stored as a 1-leg curated_parlays entry with parlay_type = 'streak'.
-// Idempotent by default. Pass ?force=true to delete and regenerate.
+// Once a pick exists it only changes if it stops being a good pick (?pass=2 does the
+// same check). ?force=true deletes it and picks again.
 
 export const maxDuration = 60
 
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { supabase }     from '@/lib/supabase'
+import { etDayWindow, isUpcomingOn } from '@/lib/game-day'
+import { loadStartedPlayers } from '@/lib/started-players'
 import { requireCronAuth } from '@/lib/api-auth'
 import { logger } from '@/lib/logger'
 import { expireResultsCache } from '@/lib/cache-tags'
@@ -22,10 +25,6 @@ const adminClient = createClient(
 const STAT_LABELS: Record<string, string> = {
   points: 'PTS', rebounds: 'REB', assists: 'AST',
   steals: 'STL', blocks: 'BLK', three_pointers: '3PM', pra: 'PRA',
-}
-
-function toEasternDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
 }
 
 // A new daily pick shows on /performance, whose loaders are cached.
@@ -42,15 +41,16 @@ async function generateStreak(req: Request) {
   const url      = new URL(req.url)
   const gameDate = url.searchParams.get('date')
     ?? new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
-  const pass = url.searchParams.get('pass')
+  const force = url.searchParams.get('force') === 'true'
   try {
     // Safety guard: abort if today's props haven't been enriched yet
+    const day = etDayWindow(gameDate)
     const { count: scoredCount } = await adminClient
       .from('props')
       .select('id', { count: 'exact', head: true })
       .in('confidence_label', ['LOCK', 'PLAY'])
-      .gte('commence_time', `${gameDate}T00:00:00.000Z`)
-      .lt('commence_time', `${gameDate}T23:59:59.999Z`)
+      .gte('commence_time', day.start)
+      .lt('commence_time', day.end)
     if ((scoredCount ?? 0) < 1) {
       return NextResponse.json({
         message: 'Not enough scored props for today — run /api/enrich first',
@@ -58,6 +58,25 @@ async function generateStreak(req: Request) {
         date: gameDate,
       })
     }
+
+    // Once the pick's game tips it's locked in: replacing it would rewrite the record.
+    const { data: activePicks } = await adminClient
+      .from('curated_parlays')
+      .select('id, legs')
+      .eq('game_date', gameDate)
+      .eq('parlay_type', 'streak')
+      .eq('active', true)
+      .eq('superseded', false)
+    if (activePicks && activePicks.length > 0) {
+      const started = await loadStartedPlayers(gameDate)
+      const inPlay = activePicks.some((p) =>
+        ((p.legs as Array<Record<string, unknown>>) ?? []).some((l) => started.has(l.player_name as string)))
+      if (inPlay) {
+        return NextResponse.json({ message: 'Pick already in play, keeping it', date: gameDate, scoredCount, saved: 0, kept: 1, updated: 0 })
+      }
+    }
+
+    const pass = !force && (url.searchParams.get('pass') === '2' || (activePicks?.length ?? 0) > 0) ? '2' : '1'
 
     // ── Pass 2: check if morning streak pick needs replacing ────────────────
     if (pass === '2') {
@@ -69,7 +88,7 @@ async function generateStreak(req: Request) {
         .eq('active', true)
         .eq('superseded', false)
         .limit(1)
-        .single()
+        .maybeSingle()
 
       if (!morningStreak) {
         return NextResponse.json({ message: 'No morning streak pick to re-evaluate', pass: 2, updated: 0 })
@@ -88,26 +107,30 @@ async function generateStreak(req: Request) {
         .select('player_name, confidence_label, confidence_score, confidence_reason')
         .eq('player_name', morningPlayer)
         .eq('stat_type', morningLegs[0]?.stat_type as string)
+        .eq('direction', morningLegs[0]?.direction as string)
+        .order('confidence_score', { ascending: false, nullsFirst: false })
         .limit(1)
-        .single()
+        .maybeSingle()
 
       const isInjured = currentProp?.confidence_reason &&
         /listed as (OUT|DOUBTFUL)/.test(currentProp.confidence_reason as string)
       const scoreDrop = currentProp
         ? (Number(morningLegs[0]?.confidence_score ?? 0) - Number(currentProp.confidence_score ?? 0))
         : 0
-      const droppedBelowLock = currentProp?.confidence_label !== 'LOCK'
+      // The pick may have been a PLAY from the start on a day without LOCKs.
+      const floor = morningLegs[0]?.confidence_label === 'PLAY' ? ['LOCK', 'PLAY'] : ['LOCK']
+      const droppedBelowLock = !floor.includes(currentProp?.confidence_label as string)
 
       if (!isInjured && !droppedBelowLock && scoreDrop < 10) {
         console.log(`[generate/streak] Pass 2: Morning streak pick confirmed (${morningPlayer})`)
-        return NextResponse.json({ message: 'Morning streak pick confirmed', pass: 2, updated: 0 })
+        return NextResponse.json({ message: 'Morning streak pick confirmed', pass: 2, updated: 0, kept: 1, scoredCount })
       }
 
       // Need to replace — fall through to normal generation, but mark the old one as superseded
       const changeSummary = isInjured
         ? `${morningPlayer} ruled ${currentProp?.confidence_reason?.match(/listed as (OUT|DOUBTFUL)/)?.[1] ?? 'OUT'}`
         : droppedBelowLock
-          ? `${morningPlayer} no longer LOCK confidence`
+          ? `${morningPlayer} no longer rated ${floor[0]}`
           : `${morningPlayer} confidence dropped significantly`
 
       // Don't delete — supersede the morning pick, generate new one below
@@ -117,16 +140,6 @@ async function generateStreak(req: Request) {
         morningId: morningStreak.id,
         changeSummary,
       }
-    }
-
-    if (pass !== '2') {
-      // Pass 1: Always delete existing streak for the date and regenerate fresh.
-      await adminClient
-        .from('curated_parlays')
-        .delete()
-        .eq('game_date', gameDate)
-        .eq('parlay_type', 'streak')
-        .eq('active', true)
     }
 
     // ── Fetch today's LOCK props, sorted by confidence desc ─────────────────
@@ -143,8 +156,7 @@ async function generateStreak(req: Request) {
       .order('confidence_score', { ascending: false })
 
     const todayProps = (propsRaw ?? []).filter((p) =>
-      p.commence_time &&
-      toEasternDate(p.commence_time) === gameDate &&
+      isUpcomingOn(p.commence_time, gameDate) &&
       !STREAK_EXCLUDED_STATS.has(p.stat_type) &&
       (p.odds == null || (p.odds as number) >= MAX_FAVORITE_ODDS)
     )
@@ -157,8 +169,7 @@ async function generateStreak(req: Request) {
         .in('confidence_label', ['LOCK', 'PLAY'])
         .order('confidence_score', { ascending: false })
       const playToday = (playProps ?? []).filter((p) =>
-        p.commence_time &&
-        toEasternDate(p.commence_time) === gameDate &&
+        isUpcomingOn(p.commence_time, gameDate) &&
         !STREAK_EXCLUDED_STATS.has(p.stat_type) &&
         (p.odds == null || (p.odds as number) >= MAX_FAVORITE_ODDS)
       )
@@ -169,7 +180,21 @@ async function generateStreak(req: Request) {
     const pick = todayProps[0] ?? null
 
     if (!pick) {
-      return NextResponse.json({ message: 'Not enough qualifying props for Prop of the Day', saved: 0 })
+      return NextResponse.json({
+        message: 'Not enough qualifying props for Prop of the Day',
+        date: gameDate, scoredCount, saved: 0, kept: activePicks?.length ?? 0,
+      })
+    }
+
+    if (pass !== '2') {
+      // Pass 1: replace the day's pick, now that there is a new one to replace it with.
+      const { error: delErr } = await adminClient
+        .from('curated_parlays')
+        .delete()
+        .eq('game_date', gameDate)
+        .eq('parlay_type', 'streak')
+        .eq('active', true)
+      if (delErr) logger.error('streak: delete existing pick failed', { error: delErr.message })
     }
 
     // ── Build the 1-leg entry ────────────────────────────────────────────────
@@ -223,7 +248,7 @@ async function generateStreak(req: Request) {
     }
 
     console.log(`[generate/streak] Saved Prop of the Day for ${gameDate}: ${legDesc}`)
-    return NextResponse.json({ message: 'Prop of the Day saved', saved: 1, date: gameDate, pick: legDesc })
+    return NextResponse.json({ message: 'Prop of the Day saved', saved: 1, date: gameDate, scoredCount, pick: legDesc })
 
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Unknown error'

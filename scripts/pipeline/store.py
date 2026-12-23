@@ -66,9 +66,17 @@ class Store:
         return f'commence_time=gte.{d}T04:00:00Z&commence_time=lt.{nxt}T12:00:00Z'
 
     def games_on(self, d):
-        r = requests.get(f'{self.url}/props?select=game_id&{self._et_window(d)}', headers=self.h, timeout=30)
-        r.raise_for_status()
-        return len({x['game_id'] for x in r.json()})
+        # Paged: a full slate is over the 1000 rows Supabase returns per request.
+        games, offset = set(), 0
+        while True:
+            r = requests.get(f'{self.url}/props?select=game_id&{self._et_window(d)}&order=id&limit=1000&offset={offset}',
+                             headers=self.h, timeout=30)
+            r.raise_for_status()
+            rows = r.json()
+            games |= {x['game_id'] for x in rows}
+            if len(rows) < 1000:
+                return len(games)
+            offset += 1000
 
     def first_tip(self, d):
         row = self._first('props', 'commence_time', f'{self._et_window(d)}&order=commence_time.asc')

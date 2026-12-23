@@ -64,6 +64,7 @@ async function computeAllTimeTotals(db: DB) {
       .select('game_date, confidence_label, hit')
       .not('confidence_label', 'is', null)
       .not('hit', 'is', null)
+      .order('id')
       .range(from, from + PAGE - 1)
     if (!page || page.length === 0) break
     for (const row of page as { game_date: string; confidence_label: string; hit: boolean }[]) {
@@ -110,6 +111,7 @@ async function computeCalibration(db: DB) {
       .select('confidence_score, confidence_label, direction, stat_type, hit, game_date')
       .not('confidence_score', 'is', null)
       .not('hit', 'is', null)
+      .order('id')
       .range(from, from + PAGE - 1)
     if (!page || page.length === 0) break
     rows.push(...(page as typeof rows))

@@ -31,6 +31,18 @@ def enrich_coverage(resp, games_today, require_spreads=True):
     return None
 
 
+def picks_saved(resp, games_today):
+    """The parlay and daily-pick routes answer 200 even when they save nothing. From
+    2026-11 to 2026-12 they counted scored props by UTC day, found 0 on most weeknights,
+    and the run stayed green. Zero scored props on a game day is a failure; scored props
+    but no qualifying combination is a normal light slate."""
+    if games_today <= 0 or resp.get('saved') or resp.get('kept') or resp.get('updated') or resp.get('added'):
+        return None
+    if not resp.get('scoredCount'):
+        return 'no scored LOCK/PLAY props found on a game day, so no picks were saved'
+    return None
+
+
 def results_present(had_games, grades, results):
     if not had_games:
         return None
