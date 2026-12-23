@@ -3,7 +3,7 @@ import { Bone, HeroSkeleton, SkeletonPage, TableSkeleton } from '@/components/la
 export default function Loading() {
   return (
     <SkeletonPage label="Loading props">
-      <HeroSkeleton eyebrow="Every line, scored" title="All Props" />
+      <HeroSkeleton eyebrow="Every line, scored" title="All Props" description={2} descriptionPhoneLines={3} />
       <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 flex flex-col gap-4">
         <Bone className="h-[46px] w-full rounded-xl" />
         <div className="hidden md:flex flex-col gap-3">

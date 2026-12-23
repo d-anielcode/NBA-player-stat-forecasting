@@ -42,12 +42,19 @@ export function SkeletonPage({
 }
 
 /** Placeholder with the exact box of a StatTile. */
-export function StatTileSkeleton({ className = '' }: { className?: string }) {
+export function StatTileSkeleton({
+  className = '',
+  hint = 'desktop',
+}: {
+  className?: string
+  /** Pages that hide the tile hint on phones use 'desktop'. */
+  hint?: 'desktop' | 'always'
+}) {
   return (
     <div className={`rounded-2xl border border-white/10 bg-[#0F1117]/60 px-4 py-3 min-w-0 ${className}`}>
       <Bone className="h-[30px] sm:h-[38px] w-14" />
       <Bone className="mt-1.5 h-3.5 w-20" />
-      <Bone className="mt-1.5 h-3 w-24 hidden sm:block" />
+      <Bone className={`mt-1.5 h-3 w-24 max-w-full ${hint === 'desktop' ? 'hidden sm:block' : ''}`} />
     </div>
   )
 }
@@ -55,13 +62,18 @@ export function StatTileSkeleton({ className = '' }: { className?: string }) {
 /**
  * The real PageHero with the real eyebrow and title (they are static text, so
  * they can show at once) and placeholder stat tiles.
+ *
+ * `description` decides how tall the hero is, so match the page: pass the real
+ * text when it is fixed, or the number of lines it wraps to on desktop.
  */
 export function HeroSkeleton({
   eyebrow,
   title,
   accent,
-  description = true,
+  description = 1,
+  descriptionPhoneLines,
   tiles = 3,
+  tileHints = 'desktop',
   tilesClassName = 'grid grid-cols-3 gap-2 sm:gap-3 max-w-xl',
   children,
 }: {
@@ -69,8 +81,12 @@ export function HeroSkeleton({
   /** Pass a string for a fixed title, or omit for a placeholder bar. */
   title?: string
   accent?: 'violet' | 'teal' | 'amber' | 'blue'
-  description?: boolean
+  /** Real text, a number of placeholder lines, or false for none. */
+  description?: string | number | false
+  /** Line count on phones when it wraps to more lines than on desktop. */
+  descriptionPhoneLines?: number
   tiles?: number
+  tileHints?: 'desktop' | 'always'
   tilesClassName?: string
   children?: ReactNode
 }) {
@@ -79,11 +95,20 @@ export function HeroSkeleton({
       eyebrow={eyebrow}
       title={title ?? <Bone className="h-9 sm:h-10 w-56" />}
       accent={accent}
-      description={description ? <Bone className="h-4 w-full max-w-md mt-1" /> : undefined}
+      description={
+        typeof description === 'number'
+          ? Array.from({ length: Math.max(description, descriptionPhoneLines ?? 0) }, (_, i) => (
+              // One text line of the description (it sits inside a <p>, so spans only).
+              <span key={i} aria-hidden="true" className={`items-center h-[1.625em] w-[min(36rem,72vw)] ${i >= description ? 'flex sm:hidden' : 'flex'}`}>
+                <span className="block h-3.5 w-full rounded-md bg-white/[0.07] animate-pulse motion-reduce:animate-none" />
+              </span>
+            ))
+          : description || undefined
+      }
     >
       {tiles > 0 && (
         <div className={tilesClassName}>
-          {Array.from({ length: tiles }, (_, i) => <StatTileSkeleton key={i} />)}
+          {Array.from({ length: tiles }, (_, i) => <StatTileSkeleton key={i} hint={tileHints} />)}
         </div>
       )}
       {children}
