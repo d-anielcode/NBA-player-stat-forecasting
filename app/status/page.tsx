@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase'
 
-export const revalidate = 60
+// Rendered on request: building it needs the database, and an outage must not block deploys.
+export const dynamic = 'force-dynamic'
 export const metadata = { title: 'Pipeline status' }
 
 type Run = { run_id: string; phase: string; step: string; game_date: string | null; source: string
