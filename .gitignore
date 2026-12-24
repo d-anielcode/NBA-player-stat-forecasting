@@ -53,3 +53,6 @@ graphify-out/
 .graphify_*
 .superpowers/
 .logs/
+
+# Kalshi price downloads for scripts/kalshi_edges/lock_backtest.py
+scripts/data/kalshi_cache/

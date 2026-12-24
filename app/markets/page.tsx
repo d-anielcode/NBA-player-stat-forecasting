@@ -1,54 +1,84 @@
-import { supabase } from '@/lib/supabase'
-import { loadLoggedPicks, loadTodayPicks, type ModelPickRow } from '@/lib/kalshi/model-picks-data'
-import { shownRows, summarizeRecord, type ModelPick } from '@/lib/kalshi/model-picks'
-import { MarketsHeader, MIN_RECORD_N, ModelPicksDisclosure, PickCard, TextLink } from '@/components/ModelPicks'
+import { getLockBoard } from '@/lib/kalshi/locks-data'
+import { slateDay } from '@/lib/kalshi/live'
+import { KALSHI_BACKTEST, RULE } from '@/lib/kalshi/locks'
+import { dayLabel, EmptyNote, MarketsHeader, PriceStamp, TextLink, tipTime } from '@/components/ModelPicks'
+import { AutoRefresh } from '@/components/AutoRefresh'
+import { LockCard } from '@/components/kalshi/LockCard'
+import { KalshiLockRecord } from '@/components/kalshi/LockRecord'
+import { RecentLocks } from '@/components/kalshi/RecentLocks'
 import { StatTile } from '@/components/layout/StatTile'
+import { Reveal } from '@/components/motion/Reveal'
+import { summarizeRecord } from '@/lib/kalshi/model-picks'
 
 export const dynamic = 'force-dynamic'
-export const metadata = { title: 'Prediction markets' }
+export const metadata = { title: 'Kalshi LOCKs' }
 
 export default async function MarketsHome() {
-  const [picks, logged] = await Promise.all([
-    loadTodayPicks(supabase).then((r) => r.visible)
-      .catch((e: Error): ModelPick[] => { console.error('[markets] picks', e.message); return [] }),
-    loadLoggedPicks(supabase)
-      .catch((e: Error): ModelPickRow[] => { console.error('[markets] record', e.message); return [] }),
-  ])
-  const top = picks.slice(0, 6)
-  const record = summarizeRecord(shownRows(logged))
+  const board = await getLockBoard()
+  const { cards, date } = board
+  const today = date === slateDay()
+  const record = summarizeRecord(board.rows)
+  const early = cards.filter((c) => c.status === 'preview').length
+  const when = today ? 'Today’s' : `${dayLabel(date)}’s`
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8">
-      <MarketsHeader title="Today on Kalshi" description="Prizm's sportsbook model applied to today's Kalshi player-prop prices.">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <StatTile value={picks.length} label="Picks today" tone="primary" />
-          <StatTile value={record.n} label="Graded so far" tone="neutral" />
-          <StatTile value={record.n >= MIN_RECORD_N && record.winRate != null ? record.winRate * 100 : null} suffix="%" label="Win rate" hint={record.n < MIN_RECORD_N ? `Shown from ${MIN_RECORD_N} graded` : undefined} tone="neutral" />
-          <StatTile value={record.n >= MIN_RECORD_N && record.roi != null ? record.roi * 100 : null} decimals={1} suffix="%" label="Return" hint={record.n < MIN_RECORD_N ? `Shown from ${MIN_RECORD_N} graded` : 'At the logged price plus fee'} tone={record.n < MIN_RECORD_N || record.roi == null ? 'neutral' : record.roi >= 0.02 ? 'lock' : record.roi <= -0.02 ? 'fade' : 'neutral'} />
+    <div className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-6 sm:px-6">
+      <AutoRefresh />
+      <MarketsHeader
+        title={`${when} Kalshi LOCKs`}
+        description="The safest player contracts on Kalshi: easy numbers the player clears almost every night, where the market agrees."
+      >
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <StatTile value={cards.length === 0 && !(board.live && board.historyOk) ? null : cards.length} label={early === cards.length && early > 0 ? 'Early looks' : 'LOCKs'} hint={`Up to ${RULE.perDay} a day`} tone="lock" />
+          <StatTile display={record.n ? `${record.wins}-${record.n - record.wins}` : <span className="text-white/30">—</span>} label="Live record" hint={record.n ? undefined : board.recordOk ? 'Starts next game day' : 'Not loading right now'} tone="neutral" />
+          <StatTile value={KALSHI_BACKTEST.hit_rate * 100} decimals={1} suffix="%" label="Replay hit rate" hint={`${KALSHI_BACKTEST.picks} past picks`} tone="neutral" />
+          <StatTile value={KALSHI_BACKTEST.break_even * 100} decimals={1} suffix="%" label="Break-even rate" hint="Needed at those prices" tone="neutral" />
         </div>
-        <ModelPicksDisclosure />
+        <PriceStamp at={board.fetchedAt} live={board.live} />
       </MarketsHeader>
 
-      <section className="mt-6">
-        <h2 className="mb-3 text-lg font-bold text-white">Top model picks</h2>
-        {top.length === 0 ? (
-          <p className="text-sm text-[var(--text-secondary)]">
-            No model picks match Kalshi rungs yet today. A pick needs a LOCK or PLAY sportsbook line that lands exactly on a
-            Kalshi rung at a price below the model&apos;s number.
+      <section aria-labelledby="locks" className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 id="locks" className="text-lg font-bold text-white">{early > 0 && early === cards.length ? 'On track for LOCK' : 'LOCKs'}</h2>
+          <TextLink href="/markets/feed">Everything that qualifies</TextLink>
+        </div>
+        {early > 0 && (
+          <p className="text-sm text-white/55">
+            Early looks can still change. They’re saved as LOCKs in the hours before tip, at the main refresh between 5 and 6 PM ET.
           </p>
+        )}
+        {cards.length > 0 ? (
+          <Reveal className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {cards.map((c) => <LockCard key={c.ticker} card={c} />)}
+          </Reveal>
+        ) : !board.live ? (
+          <EmptyNote title="Kalshi isn’t answering right now">LOCKs are picked from live prices. This page tries again by itself every minute.</EmptyNote>
+        ) : !board.historyOk ? (
+          <EmptyNote title="Player history isn’t loading right now">
+            LOCKs need it, so none are shown until it’s back. Live prices on the Props tab still work.
+          </EmptyNote>
+        ) : board.nextTip ? (
+          <EmptyNote title="Nothing is safe enough yet">
+            First tip is {tipTime(board.nextTip)}. Prices firm up through the day, and some nights nothing qualifies. That’s the rule working.
+          </EmptyNote>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {top.map((p) => <PickCard key={`${p.ticker}|${p.side}`} p={p} />)}
-          </div>
+          <EmptyNote title="No games left to pick today">
+            Kalshi usually lists the next games the evening before. This page updates by itself.
+          </EmptyNote>
         )}
       </section>
 
-      <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2">
-        <TextLink href="/markets/feed">All of today&apos;s picks →</TextLink>
-        <TextLink href="/markets/props">Kalshi ladders →</TextLink>
-        <TextLink href="/markets/performance">Graded record →</TextLink>
-        <TextLink href="/markets/edge">Is Kalshi priced right? →</TextLink>
-      </div>
+      <KalshiLockRecord rows={board.rows} ok={board.recordOk} />
+      <RecentLocks rows={board.rows.filter((r) => r.game_date !== date || r.result != null)} limit={10} />
+
+      <section aria-labelledby="how" className="flex flex-col gap-3">
+        <h2 id="how" className="text-lg font-bold text-white">What makes a LOCK</h2>
+        <ul className="grid gap-3 text-sm text-white/65 sm:grid-cols-3">
+          <li className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-4"><p className="mb-1 font-semibold text-white">Almost never misses</p>Cleared in all of the last 10 games and at least 95% of the last 20 and last 40.</li>
+          <li className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-4"><p className="mb-1 font-semibold text-white">The market agrees</p>Priced 90–97¢ with real buyers and sellers. Kalshi’s prices are accurate, so we don’t bet against them.</li>
+          <li className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-4"><p className="mb-1 font-semibold text-white">Expected to play</p>Nobody listed questionable, doubtful or out. If a player sits anyway, Kalshi settles at a fair price.</li>
+        </ul>
+      </section>
     </div>
   )
 }
