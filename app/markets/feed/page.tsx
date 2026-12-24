@@ -1,45 +1,46 @@
-import { supabase } from '@/lib/supabase'
-import { loadTodayPicks } from '@/lib/kalshi/model-picks-data'
-import { groupPicksByGame, type ModelPick } from '@/lib/kalshi/model-picks'
-import { MarketsHeader, ModelPicksDisclosure, PicksTable, team } from '@/components/ModelPicks'
+import { getLockBoard, type LockCardData } from '@/lib/kalshi/locks-data'
+import { EmptyNote, MarketsHeader, PriceStamp, team, tipTime } from '@/components/ModelPicks'
+import { AutoRefresh } from '@/components/AutoRefresh'
+import { LockCard } from '@/components/kalshi/LockCard'
+import { Reveal } from '@/components/motion/Reveal'
 
 export const dynamic = 'force-dynamic'
+export const metadata = { title: 'Safest Kalshi contracts' }
 
 export default async function MarketsFeed() {
-  const picks = await loadTodayPicks(supabase).then((r) => r.visible)
-    .catch((e: Error): ModelPick[] => { console.error('[markets/feed]', e.message); return [] })
-  const games = groupPicksByGame(picks)
+  const board = await getLockBoard()
+  const all = [...board.cards, ...board.alsoQualify]
+  const games = new Map<string, LockCardData[]>()
+  for (const c of all) {
+    const key = `${team(c.away)} @ ${team(c.home)}`
+    games.set(key, [...(games.get(key) ?? []), c])
+  }
+  const sorted = [...games].sort(([, a], [, b]) => (a[0].tip ?? '').localeCompare(b[0].tip ?? ''))
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8">
-      <MarketsHeader title="Model picks">
-        <ModelPicksDisclosure />
-        <p className="mt-2 text-xs text-[var(--text-tertiary)]">
-          Price is the current ask for that side (NO = 100¢ minus the YES bid). Edge is the model&apos;s probability minus
-          price and Kalshi&apos;s fee. Picks are logged to the record 30 minutes before tip.
-        </p>
+    <div className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-6 sm:px-6">
+      <AutoRefresh />
+      <MarketsHeader
+        title="Safest contracts"
+        description="Every contract that passes the LOCK rule, game by game. Only the steadiest few become LOCKs and count in the record; the rest are here if you want more to choose from."
+      >
+        <PriceStamp at={board.fetchedAt} live={board.live} />
       </MarketsHeader>
-
-      <div className="mt-6 space-y-8">
-        {games.length === 0 ? (
-          <div className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-5">
-            <p className="text-sm text-[var(--text-primary)]">No model picks match Kalshi rungs yet today.</p>
-            <p className="mt-2 text-xs text-[var(--text-secondary)]">
-              A pick needs a LOCK or PLAY sportsbook line that maps exactly onto a Kalshi rung (an over 24.5 is the 25+
-              rung), a tight two-sided market, and a price below the model&apos;s calibrated probability.
-            </p>
+      {sorted.length === 0 ? (
+        <EmptyNote title={!board.live ? 'Kalshi isn’t answering right now' : board.historyOk ? 'Nothing qualifies right now' : 'Player history isn’t loading right now'}>
+          {!board.live ? 'This page tries again by itself every minute.' : board.historyOk ? 'Contracts show up here once Kalshi lists the next games and prices settle.' : 'This list needs it. Live prices on the Props tab still work.'}
+        </EmptyNote>
+      ) : sorted.map(([game, cards]) => (
+        <section key={game} className="flex flex-col gap-3">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-lg font-bold text-white">{game}</h2>
+            {cards[0].tip && <span className="text-xs text-white/55">{tipTime(cards[0].tip)}</span>}
           </div>
-        ) : games.map((g) => (
-          <section key={g.key}>
-            <h2 className="mb-3 text-sm font-bold uppercase tracking-widest text-[var(--text-tertiary)]">
-              {team(g.away)} @ {team(g.home)}
-            </h2>
-            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
-              <PicksTable picks={g.picks} />
-            </div>
-          </section>
-        ))}
-      </div>
+          <Reveal className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {cards.map((c) => <LockCard key={c.ticker} card={c} />)}
+          </Reveal>
+        </section>
+      ))}
     </div>
   )
 }

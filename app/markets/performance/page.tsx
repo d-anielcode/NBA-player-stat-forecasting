@@ -1,133 +1,79 @@
 import Link from 'next/link'
-import { supabase } from '@/lib/supabase'
 import { STAT_LABEL, type MarketStat } from '@/lib/kalshi/ladder'
-import { loadLoggedPicks, type ModelPickRow } from '@/lib/kalshi/model-picks-data'
-import { rungLabel, shownRows, summarizeBy, summarizeRecord, type RecordSummary } from '@/lib/kalshi/model-picks'
-import { cents, MarketsHeader, MIN_RECORD_N, pct0, RecordLine, SideBadge, signedPct, TierBadge } from '@/components/ModelPicks'
+import { getLockRows, getRetiredRows } from '@/lib/kalshi/locks-data'
+import { summarizeBy, summarizeRecord, type RecordSummary } from '@/lib/kalshi/model-picks'
+import { EmptyNote, MarketsHeader, signedPct } from '@/components/ModelPicks'
+import { StatTile } from '@/components/layout/StatTile'
+import { KalshiLockRecord } from '@/components/kalshi/LockRecord'
+import { RecentLocks } from '@/components/kalshi/RecentLocks'
 
 export const dynamic = 'force-dynamic'
+export const metadata = { title: 'Kalshi record' }
 
-// Small groups are noise: grey out their rates instead of coloring them as results.
-const roiClass = (v: number | null, n: number) =>
-  n < MIN_RECORD_N ? 'text-[var(--text-tertiary)]' : (v ?? 0) >= 0 ? 'text-emerald-400' : 'text-red-400'
+const pct1 = (x: number | null) => (x == null ? '—' : `${(x * 100).toFixed(1)}%`)
 
-function RecordTable({ title, rows }: { title: string; rows: { key: string; label: string; record: RecordSummary }[] }) {
+function ByGroup({ title, groups }: { title: string; groups: { key: string; label: string; record: RecordSummary }[] }) {
   return (
-    <section>
-      <h2 className="mb-2 text-lg font-bold text-white">{title}</h2>
-      <div className="overflow-x-auto rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-4">
-        <table className="w-full min-w-[360px] text-xs tabular-nums">
-          <thead className="text-[var(--text-tertiary)]">
-            <tr className="text-left">
-              <th className="py-1 pr-3"></th><th className="pr-3">N</th><th className="pr-3">Record</th>
-              <th className="pr-3">Win rate</th><th>ROI</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ key, label, record: r }) => (
-              <tr key={key} className="border-t border-white/5">
-                <td className="py-1.5 pr-3 font-semibold text-[var(--text-primary)]">{label}</td>
-                <td className="pr-3">{r.n}</td>
-                <td className="pr-3">{r.wins}-{r.n - r.wins}</td>
-                <td className="pr-3">{r.winRate == null ? '—' : pct0(r.winRate)}</td>
-                <td className={roiClass(r.roi, r.n)}>{r.roi == null ? '—' : signedPct(r.roi)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="mt-2 text-[11px] text-[var(--text-tertiary)]">Grey rates: fewer than {MIN_RECORD_N} graded, too few to judge.</p>
-      </div>
+    <section className="flex flex-col gap-3">
+      <h2 className="text-lg font-bold text-white">{title}</h2>
+      <ul className="divide-y divide-white/[0.05] rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70">
+        {groups.map(({ key, label, record: r }) => (
+          <li key={key} className="flex items-center gap-4 px-4 py-3 text-sm tabular-nums">
+            <span className="min-w-0 flex-1 truncate font-semibold text-white">{label}</span>
+            <span className="text-white/55">{r.wins}-{r.n - r.wins}</span>
+            <span className="w-14 text-right font-mono text-white/80">{pct1(r.winRate)}</span>
+            <span className="w-16 text-right font-mono text-white/55">{r.roi == null ? '—' : signedPct(r.roi)}</span>
+          </li>
+        ))}
+      </ul>
     </section>
   )
 }
 
 export default async function MarketsPerformance() {
-  const logged = await loadLoggedPicks(supabase)
-    .catch((e: Error): ModelPickRow[] => { console.error('[markets/performance]', e.message); return [] })
-  const graded = logged.filter((r) => r.result === 'yes' || r.result === 'no')
-  const overall = summarizeRecord(shownRows(graded))
-  const byTier = summarizeBy(graded, (r) => r.tier).map((g) => ({ ...g, label: g.key }))
-  const KIND_LABEL: Record<string, string> = { exact: 'Exact line', stretched: 'Stretched (paper)' }
-  const byKind = summarizeBy(graded, (r) => r.kind ?? 'exact')
-    .map((g) => ({ ...g, label: KIND_LABEL[g.key] ?? g.key }))
-  const byStat = summarizeBy(graded, (r) => r.stat)
+  const [{ value: rows, ok }, { value: old }] = await Promise.all([getLockRows(), getRetiredRows()])
+  const r = summarizeRecord(rows)
+  const open = rows.filter((x) => x.result == null).length
+  const retired = summarizeRecord(old)
+  const byStat = summarizeBy(rows.filter((x) => x.won != null), (x) => x.stat)
     .map((g) => ({ ...g, label: STAT_LABEL[g.key as MarketStat] ?? g.key }))
-  const recent = graded.slice(0, 50)
-  const pending = logged.filter((r) => r.result == null).length
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8 px-4 py-8">
-      <MarketsHeader title="Performance" description="Kalshi model picks graded from Kalshi settlement, at the logged price plus fee. Voided markets are left out.">
-        <p className="mt-1 text-xs text-[var(--text-tertiary)]">
-          Stretched picks price every Kalshi rung from the model&apos;s sportsbook line. They are paper-only until a
-          pre-registered replay on last season passes.
-        </p>
-        <div className="mt-3"><RecordLine r={overall} /></div>
-        {pending > 0 && (
-          <p className="mt-1 text-xs text-[var(--text-tertiary)]">
-            {pending} logged pick{pending === 1 ? '' : 's'} awaiting settlement.
-          </p>
-        )}
-        <p className="mt-2 text-xs text-[var(--text-tertiary)]">
-          Is Kalshi priced right in general? See the{' '}
-          <Link href="/markets/edge" className="font-semibold text-primary">calibration study</Link>.
-        </p>
+    <div className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-6 sm:px-6">
+      <MarketsHeader
+        title="Kalshi record"
+        description="Every LOCK, at the price it was saved before tip plus Kalshi’s fee, graded from Kalshi’s own results. Nothing is removed or changed afterwards."
+      >
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <StatTile display={r.n ? `${r.wins}-${r.n - r.wins}` : <span className="text-white/30">—</span>} label="Record" tone="neutral" />
+          <StatTile value={r.winRate == null ? null : r.winRate * 100} decimals={1} suffix="%" label="Hit rate" tone="neutral" />
+          <StatTile value={r.n ? (r.staked / r.n) * 100 : null} decimals={1} suffix="%" label="Break-even rate" hint="Needed at those prices" tone="neutral" />
+          <StatTile value={r.roi == null ? null : r.roi * 100} decimals={1} suffix="%" label="Return" hint={r.n > 0 && r.n < 50 ? 'Too few to judge' : undefined} tone={r.n < 50 || r.roi == null ? 'neutral' : r.roi >= 0 ? 'lock' : 'fade'} />
+        </div>
+        {open > 0 && <p className="text-xs text-white/60">{open} LOCK{open === 1 ? '' : 's'} waiting on results.</p>}
       </MarketsHeader>
 
-      {graded.length === 0 ? (
-        <div className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-5">
-          <p className="text-sm text-[var(--text-secondary)]">
-            Nothing graded yet. Picks are logged 30 minutes before tip and graded overnight once Kalshi settles.
-          </p>
-        </div>
-      ) : (
-        <>
-          <div className="grid gap-6 md:grid-cols-3">
-            <RecordTable title="By kind" rows={byKind} />
-            <RecordTable title="By tier" rows={byTier} />
-            <RecordTable title="By stat" rows={byStat} />
-          </div>
+      {!ok && <EmptyNote title="The record isn’t loading right now">It’s safe, just out of reach for the moment. Try again in a few minutes.</EmptyNote>}
+      {ok && rows.length === 0 && <EmptyNote title="No LOCKs yet">The first ones are saved before the next games tip.</EmptyNote>}
+      <RecentLocks rows={rows} title="Every LOCK" />
+      {byStat.length > 0 && <ByGroup title="By stat" groups={byStat} />}
+      <KalshiLockRecord rows={rows} ok={ok} />
 
-          <section>
-            <h2 className="mb-2 text-lg font-bold text-white">
-              Last {recent.length} graded
-            </h2>
-            <div className="overflow-x-auto rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-4">
-              <table className="w-full min-w-[640px] text-xs tabular-nums">
-                <thead className="text-[var(--text-tertiary)]">
-                  <tr className="text-left">
-                    <th className="py-1 pr-3">Date</th><th className="pr-3">Player</th><th className="pr-3">Rung</th>
-                    <th className="pr-3">Side</th><th className="pr-3">Price</th><th className="pr-3">Model</th>
-                    <th className="pr-3">Tier</th><th className="pr-3">Result</th><th>P&amp;L</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {recent.map((r) => {
-                    const pnl = Number(r.pnl ?? 0)
-                    return (
-                      <tr key={r.id} className="border-t border-white/5">
-                        <td className="py-1.5 pr-3 text-[var(--text-tertiary)] whitespace-nowrap">{new Date(`${r.game_date}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</td>
-                        <td className="pr-3 font-semibold text-[var(--text-primary)]">{r.player}</td>
-                        <td className="pr-3 text-[var(--text-secondary)]">{rungLabel(r.stat as MarketStat, r.strike)}</td>
-                        <td className="pr-3"><SideBadge side={r.side} /></td>
-                        <td className="pr-3">{cents(Number(r.price))}</td>
-                        <td className="pr-3">{pct0(Number(r.model_p))}</td>
-                        <td className="pr-3"><TierBadge tier={r.tier} /></td>
-                        <td className={`pr-3 font-semibold ${r.won ? 'text-emerald-400' : 'text-red-400'}`}>
-                          {r.won ? 'Won' : 'Lost'}
-                        </td>
-                        <td className={pnl >= 0 ? 'text-emerald-400' : 'text-red-400'}>
-                          {pnl >= 0 ? '+' : '−'}{Math.abs(Math.round(pnl * 100))}¢
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </>
+      {retired.n > 0 && (
+        <details className="group rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/40">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-white/80 [&::-webkit-details-marker]:hidden">
+            <span>The model this replaced: {retired.wins}-{retired.n - retired.wins}, {signedPct(retired.roi ?? 0)} return</span>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4 shrink-0 text-white/50 transition-transform group-open:rotate-180"><path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" /></svg>
+          </summary>
+          <p className="border-t border-white/[0.07] px-4 py-3 text-sm leading-relaxed text-white/60">
+            Until late December, Kalshi picks looked for contracts our sportsbook model thought were underpriced. They hit {pct1(retired.winRate)} against
+            the {pct1(retired.staked / retired.n)} their prices needed. Kalshi’s prices turned out to be the better guide, so LOCKs now start from them.
+          </p>
+        </details>
       )}
+      <p className="text-sm text-white/55">
+        Is Kalshi priced right in general? <Link href="/markets/edge" className="font-semibold text-[#A29BFE] hover:text-white">See the study</Link>
+      </p>
     </div>
   )
 }

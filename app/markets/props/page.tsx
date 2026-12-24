@@ -1,77 +1,80 @@
 import Link from 'next/link'
-import { CURRENT_SEASON } from '@/lib/constants'
-import { seasonDateRange } from '@/lib/season'
-import { groupLadders, hitRate, MARKET_STATS, STAT_LABEL, type MarketStat } from '@/lib/kalshi/ladder'
-import { loadLogs, loadMarkets, STALE_MS } from '@/lib/kalshi/ladder-data'
-import { MarketLadders, type RatesFor } from '@/components/MarketLadders'
-import { MarketsHeader } from '@/components/ModelPicks'
+import { hitRate, MARKET_STATS } from '@/lib/kalshi/ladder'
+import { getHistory, getMarkets } from '@/lib/kalshi/locks-data'
+import { qualify } from '@/lib/kalshi/locks'
+import type { LiveMarket } from '@/lib/kalshi/live'
+import { MarketLadders, type PlayerBoard } from '@/components/MarketLadders'
+import { EmptyNote, MarketsHeader, PriceStamp, team, tipTime } from '@/components/ModelPicks'
+import { AutoRefresh } from '@/components/AutoRefresh'
 
 export const dynamic = 'force-dynamic'
+export const metadata = { title: 'Kalshi player props' }
 
-export default async function MarketsProps({ searchParams }: { searchParams: Promise<{ stat?: string; game?: string }> }) {
-  const { stat, game } = await searchParams
-  const now = new Date()
-  const today = now.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
-  const all = await loadMarkets(today)
-  const statFilter = (MARKET_STATS as readonly string[]).includes(stat ?? '') ? (stat as MarketStat) : null
-  const rows = all.filter((r) => (!statFilter || r.stat === statFilter) && (!game || `${r.away}@${r.home}` === game))
-  const games = groupLadders(rows)
-  const gameKeys = [...new Set(all.map((r) => `${r.away}@${r.home}`))].sort()
+const gameOf = (m: LiveMarket) => `${m.away}@${m.home}`
 
-  const logs = await loadLogs([...new Set(rows.map((r) => r.player))])
-  const season = seasonDateRange(CURRENT_SEASON)
-  const ratesFor: RatesFor = (player, s, strike) => {
-    const l = logs.get(player)
-    if (!l?.length) return null
+export default async function MarketsProps({ searchParams }: { searchParams: Promise<{ game?: string }> }) {
+  const [{ game: asked }, { date, markets, fetchedAt, live }] = await Promise.all([searchParams, getMarkets()])
+  const { logs, ok } = await getHistory(date)
+  const now = new Date().toISOString()
+
+  const games = [...new Map(markets.map((m) => [gameOf(m), m])).values()]
+    .sort((a, b) => (a.tip ?? '').localeCompare(b.tip ?? '') || gameOf(a).localeCompare(gameOf(b)))
+  const current = games.find((g) => gameOf(g) === asked) ?? games.find((g) => (g.tip ?? '') > now) ?? games[0]
+
+  const byPlayer = new Map<string, LiveMarket[]>()
+  for (const m of markets) if (current && gameOf(m) === gameOf(current)) byPlayer.set(m.player, [...(byPlayer.get(m.player) ?? []), m])
+  const volume = (ms: LiveMarket[]) => ms.reduce((v, m) => v + m.volume, 0)
+  // The most traded players first: that's who people come to look up.
+  const players: PlayerBoard[] = [...byPlayer].sort(([a, x], [b, y]) => volume(y) - volume(x) || a.localeCompare(b)).map(([player, ms]) => {
+    const l = logs.get(player) ?? []
     return {
-      l5: hitRate(l, s, strike, { last: 5 }),
-      l10: hitRate(l, s, strike, { last: 10 }),
-      season: hitRate(l, s, strike, { from: season.start, to: season.end }),
+      player,
+      stats: MARKET_STATS.map((stat) => ({
+        stat,
+        rungs: ms.filter((m) => m.stat === stat).sort((a, b) => a.strike - b.strike).map((m) => {
+          const h = hitRate(l, stat, m.strike, { last: 10 })
+          return {
+            ticker: m.ticker, label: stat === 'double_double' || stat === 'triple_double' ? 'Yes' : `${m.strike}+`,
+            bid: m.yes_bid, ask: m.yes_ask, hits10: h.games ? h.hits : null, games10: h.games,
+            safe: (m.tip ?? '') > now && qualify(m, l) !== null,
+          }
+        }),
+      })).filter((s) => s.rungs.length > 0),
     }
-  }
-
-  const newest = all.reduce<string | null>((m, r) => (!m || r.updated_at > m ? r.updated_at : m), null)
-  const stale = newest != null && now.getTime() - new Date(newest).getTime() > STALE_MS
-  const asOf = newest && new Date(newest).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })
-  const href = (q: { stat?: string | null; game?: string | null }) => {
-    const p = new URLSearchParams()
-    const s = q.stat === undefined ? statFilter : q.stat
-    const g = q.game === undefined ? game : q.game
-    if (s) p.set('stat', s)
-    if (g) p.set('game', g)
-    const qs = p.toString()
-    return `/markets/props${qs ? `?${qs}` : ''}`
-  }
-  const chip = (active: boolean) =>
-    `rounded-full px-3 py-1 text-xs font-semibold ${active ? 'bg-primary/20 text-[var(--text-primary)]' : 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}`
+  })
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8">
-      <MarketsHeader title="Kalshi player props" description="Every Kalshi rung on today's slate with how often the player has cleared it lately.">
-      <p className="text-xs text-white/55">
-        {asOf ? `Prices as of ${asOf} ET` : 'No prices yet today'}
-        {stale && <span className="ml-2 text-[var(--color-play)]">Prices may be stale</span>}
-        {' · '}Break-even includes Kalshi&apos;s fee. Hit rates count games played at or above the rung.
-        <span className="sm:hidden"> L10 = last 10 games; a wider screen also shows L5, season and price moves.</span>
-      </p>
+    <div className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-6 sm:px-6">
+      <AutoRefresh />
+      <MarketsHeader
+        title="Player props"
+        description="Every Kalshi player contract in the game. Each tile shows the price to buy YES and how many of the last 10 games cleared it. Green passes the LOCK rule."
+      >
+        <PriceStamp at={fetchedAt} live={live} />
       </MarketsHeader>
-
-      <div className="mt-5 flex flex-wrap gap-1">
-        <Link href={href({ stat: null })} className={chip(!statFilter)}>All stats</Link>
-        {MARKET_STATS.map((s) => <Link key={s} href={href({ stat: s })} className={chip(statFilter === s)}>{STAT_LABEL[s]}</Link>)}
-      </div>
-      {gameKeys.length > 1 && (
-        <div className="mt-2 flex flex-wrap gap-1">
-          <Link href={href({ game: null })} className={chip(!game)}>All games</Link>
-          {gameKeys.map((g) => <Link key={g} href={href({ game: g })} className={chip(game === g)}>{g.replace('@', ' @ ')}</Link>)}
-        </div>
+      {!current ? (
+        <EmptyNote title={live ? 'No player props listed right now' : 'Kalshi isn’t answering right now'}>
+          {live ? 'Kalshi usually lists the next games the evening before. This page updates by itself.' : 'This page tries again by itself every minute.'}
+        </EmptyNote>
+      ) : (
+        <>
+          <nav aria-label="Games" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 scrollbar-none sm:-mx-6 sm:px-6">
+            {games.map((g) => {
+              const active = g === current
+              return (
+                <Link key={gameOf(g)} href={`/markets/props?game=${encodeURIComponent(gameOf(g))}`} scroll={false} aria-current={active ? 'page' : undefined}
+                  className={`min-w-[136px] shrink-0 rounded-xl border px-4 py-2.5 transition-colors ${active ? 'border-primary/60 bg-primary/15' : 'border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-primary/40'}`}>
+                  <span className="block text-sm font-bold text-white">{team(g.away)} <span className="font-medium text-white/50">@</span> {team(g.home)}</span>
+                  <span className="mt-0.5 block text-[11px] text-white/60">{!g.tip ? 'Today' : g.tip <= now ? 'In play' : tipTime(g.tip)}</span>
+                </Link>
+              )
+            })}
+          </nav>
+          {!ok && <p role="status" className="rounded-xl border border-[var(--color-play)]/25 bg-[var(--color-play)]/[0.06] px-4 py-3 text-sm text-white/75">Player history isn’t loading right now. Prices are live, but hit counts and LOCK marks are missing until it’s back.</p>}
+          <MarketLadders key={gameOf(current)} players={players} />
+          <p className="text-xs leading-relaxed text-white/50">Faded tiles have few or no traders, so their price means little. Buying also costs Kalshi’s fee, at most 1.75¢ a contract.</p>
+        </>
       )}
-
-      <div className="mt-6">
-        {games.length === 0
-          ? <p className="text-sm text-[var(--text-secondary)]">No Kalshi player props listed for today yet.</p>
-          : <MarketLadders games={games} ratesFor={ratesFor} />}
-      </div>
     </div>
   )
 }

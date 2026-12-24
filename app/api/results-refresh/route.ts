@@ -13,6 +13,7 @@ import { GET as grade } from '@/app/api/grade/route'
 import { GET as results } from '@/app/api/results/route'
 import { GET as seasonstats } from '@/app/api/seasonstats/route'
 import { GET as perfSnapshot } from '@/app/api/performance-snapshot/route'
+import { GET as kalshiLocks } from '@/app/api/markets/model-picks/log/route'
 
 export const maxDuration = 300
 
@@ -28,6 +29,7 @@ export async function GET(req: Request) {
     { name: 'results',       path: '/api/results?force=true',         run: results, optional: true },
     { name: 'seasonstats',   path: '/api/seasonstats',                run: seasonstats, optional: true },
     { name: 'perf_snapshot', path: '/api/performance-snapshot',       run: perfSnapshot, optional: true },
+    { name: 'kalshi_locks',  path: '/api/markets/model-picks/log',    run: kalshiLocks, optional: true },
   ])
   return NextResponse.json(result, { status: result.ok ? 200 : 500 })
 }

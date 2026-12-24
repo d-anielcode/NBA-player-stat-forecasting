@@ -1,13 +1,10 @@
 // Server-side loaders for Kalshi ladders: today's markets and the logs to rate them.
 import { supabase } from '@/lib/supabase'
-import { CURRENT_SEASON } from '@/lib/constants'
-import { seasonDateRange } from '@/lib/season'
 import { playerNameVariants } from '@/lib/player-aliases'
 import { normalizePlayerName } from '@/lib/lineups'
 import { dedupeLogsByDate, MARKET_STATS, type LadderLog, type MarketRow } from '@/lib/kalshi/ladder'
 
 const PAGE = 1000
-export const STALE_MS = 90 * 60 * 1000
 
 // Postgres numeric can arrive as a string from PostgREST; coerce defensively.
 const num = (v: unknown): number | null => (v == null || v === '' ? null : Number(v))
@@ -37,14 +34,11 @@ export async function loadMarkets(gameDate: string): Promise<MarketRow[]> {
 
 type LogRow = LadderLog & { player_name: string }
 
-// Enough history before the season opener for L10 in the first weeks.
-const LOOKBACK_DAYS = 60
-
-/** Logs keyed by the Kalshi player name (alias-aware), one per game, newest first. */
-export async function loadLogs(players: string[]): Promise<Map<string, LadderLog[]>> {
+/** Logs keyed by the Kalshi player name (alias-aware), one per game, newest first.
+ *  Throws on a failed read: a partial history would give wrong hit rates. */
+export async function loadLogs(players: string[], days: number): Promise<Map<string, LadderLog[]>> {
   const names = [...new Set(players.flatMap(playerNameVariants))]
-  const start = new Date(`${seasonDateRange(CURRENT_SEASON).start}T00:00:00Z`)
-  const since = new Date(start.getTime() - LOOKBACK_DAYS * 86_400_000).toISOString().slice(0, 10)
+  const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10)
   const batches: string[][] = []
   for (let i = 0; i < names.length; i += 100) batches.push(names.slice(i, i + 100))
   const results = await Promise.all(batches.map(async (batch) => {
@@ -55,7 +49,7 @@ export async function loadLogs(players: string[]): Promise<Map<string, LadderLog
         .in('player_name', batch).gte('game_date', since)
         .order('game_date', { ascending: false }).order('player_name')
         .range(from, from + PAGE - 1)
-      if (error) { console.error('[kalshi/ladder-data] logs', error.message); break }
+      if (error) throw new Error(`player_game_logs: ${error.message}`)
       out.push(...((data ?? []) as LogRow[]))
       if (!data || data.length < PAGE) break
     }

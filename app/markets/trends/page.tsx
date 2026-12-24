@@ -1,11 +1,13 @@
 import Link from 'next/link'
 import { breakEven, hitRate, MARKET_STATS, statValue, type LadderLog, type MarketRow, type MarketStat } from '@/lib/kalshi/ladder'
-import { loadLogs, loadMarkets } from '@/lib/kalshi/ladder-data'
+import { getHistory, getMarkets } from '@/lib/kalshi/locks-data'
 import { rungLabel } from '@/lib/kalshi/model-picks'
-import { MarketsHeader, cents, team } from '@/components/ModelPicks'
+import { cents, EmptyNote, MarketsHeader, PriceStamp, team } from '@/components/ModelPicks'
+import { AutoRefresh } from '@/components/AutoRefresh'
 import { StatTile } from '@/components/layout/StatTile'
 
 export const dynamic = 'force-dynamic'
+export const metadata = { title: 'Kalshi trends' }
 
 const LAST = 10
 const MIN_GAMES = 8
@@ -62,7 +64,7 @@ function StreakRow({ s, tone }: { s: Streak; tone: 'hot' | 'cold' }) {
   return (
     <li className="flex items-center gap-3 px-4 py-3">
       <div className="min-w-0 flex-1">
-        <p className="truncate font-semibold text-white">{s.row.player}</p>
+        <Link href={`/player/${encodeURIComponent(s.row.player)}`} className="block truncate font-semibold text-white hover:underline">{s.row.player}</Link>
         <p className="text-xs text-white/50">
           {rungLabel(s.row.stat, s.row.strike)} · {team(s.row.away)} @ {team(s.row.home)}
         </p>
@@ -74,7 +76,7 @@ function StreakRow({ s, tone }: { s: Streak; tone: 'hot' | 'cold' }) {
       </div>
       <div className="w-20 text-right tabular-nums">
         <p className={`text-sm font-bold ${tone === 'hot' ? 'text-[var(--color-lock)]' : 'text-[var(--color-fade)]'}`}>{s.hits}/{s.games}</p>
-        <p className="text-[11px] text-white/45">price {cents(s.row.yes_ask!)}</p>
+        <p className="text-[11px] text-white/55">price {cents(s.row.yes_ask!)}</p>
       </div>
       <span className={`w-12 text-right text-xs font-semibold tabular-nums ${tone === 'hot' ? 'text-[var(--color-lock)]' : 'text-[var(--color-fade)]'}`}>
         {gap > 0 ? '+' : ''}{gap}
@@ -112,34 +114,36 @@ const STUDY = [
 ]
 
 export default async function MarketsTrends() {
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
-  const markets = await loadMarkets(today)
-  const logs = await loadLogs([...new Set(markets.map((r) => r.player))])
-  const all = streaksFor(markets, logs)
+  const { date, markets, fetchedAt, live } = await getMarkets()
+  const { logs, ok } = await getHistory(date)
+  // Once a game starts its price follows the score, so only games still ahead count.
+  const now = new Date().toISOString()
+  const all = streaksFor(markets.filter((m) => !m.tip || m.tip > now), logs)
   const hot = pick(all, 1)
   const cold = pick(all, -1)
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8 px-4 py-8">
+    <div className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-6 sm:px-6">
+      <AutoRefresh />
       <MarketsHeader
         title="Trends"
-        description="Kalshi rungs where a player's last 10 games sit far from today's price. Useful context, but not an edge on its own: see the study below."
+        description="Contracts where a player’s last 10 games sit far from the price. Good context, but not an edge on its own: see the study below."
       >
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-          <StatTile value={all.length} label="Rungs rated today" tone="neutral" />
+          <div className="col-span-2 sm:col-span-1"><StatTile value={all.length} label="Contracts rated" tone="neutral" /></div>
           <StatTile value={hot.length} label="Running hot" tone="lock" />
           <StatTile value={cold.length} label="Running cold" tone="fade" />
         </div>
+        <PriceStamp at={fetchedAt} live={live} />
       </MarketsHeader>
 
-      {markets.length === 0 ? (
-        <div className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-5 text-sm text-white/60">
-          No Kalshi player props are listed for today yet. They usually appear a few hours before the first tip.{' '}
-          <Link href="/markets/props" className="font-semibold text-primary">Kalshi ladders →</Link>
-        </div>
+      {all.length === 0 ? (
+        <EmptyNote title={!live ? 'Kalshi isn’t answering right now' : ok ? 'No games ahead to compare' : 'Player history isn’t loading right now'}>
+          {!live ? 'This page tries again by itself every minute.' : ok ? 'Kalshi usually lists the next games the evening before.' : 'This page needs it. Live prices on the Props tab still work.'}
+        </EmptyNote>
       ) : (
         <div className="grid gap-6 lg:grid-cols-2">
-          <Column title="Running hot" hint="Cleared the rung far more often than the price implies (last 10 games)" list={hot} tone="hot" />
+          <Column title="Running hot" hint="Cleared it far more often than the price implies (last 10 games)" list={hot} tone="hot" />
           <Column title="Running cold" hint="Cleared it far less often than the price implies" list={cold} tone="cold" />
         </div>
       )}

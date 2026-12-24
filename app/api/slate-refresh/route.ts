@@ -1,7 +1,7 @@
 // /api/slate-refresh
 //
-// One ordered refresh of tonight's card: lineups, lines, scores, picks, then the
-// history snapshot that grading reads. A line refresh can never leave unscored
+// One ordered refresh of tonight's card: Kalshi LOCKs, lineups, lines, scores, picks, then
+// the history snapshot that grading reads. A line refresh can never leave unscored
 // props on the site, which separate crons at fixed times could.
 //
 //   ?before=180  only run when a game tips within that many minutes (the pre-tip crons)
@@ -18,6 +18,7 @@ import { GET as props } from '@/app/api/props/route'
 import { GET as enrich } from '@/app/api/enrich/route'
 import { GET as parlay } from '@/app/api/feed/generate/parlay/route'
 import { GET as snapshot } from '@/app/api/props/snapshot/route'
+import { GET as kalshiLocks } from '@/app/api/markets/model-picks/log/route'
 
 export const maxDuration = 300
 
@@ -41,6 +42,8 @@ export async function GET(req: Request) {
   }
 
   const result = await runSteps(before > 0 ? 'pretip' : 'refresh', etYmd(now), [
+    // First because it needs none of the steps below: a sportsbook outage can't cost the day its Kalshi LOCKs.
+    { name: 'kalshi_locks', path: '/api/markets/model-picks/log', run: kalshiLocks, optional: true },
     { name: 'lineups',  path: '/api/lineups/fetch',        run: lineups, optional: true },
     { name: 'props',    path: '/api/props?refresh=true',   run: props },
     { name: 'enrich',   path: '/api/enrich?force=true',    run: enrich },

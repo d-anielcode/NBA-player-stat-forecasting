@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { CalibrationChart } from '@/components/CalibrationChart'
 import { pocketLabel, STATUS_LABEL, type CalibrationRow, type PocketRow } from '@/lib/kalshi/edge'
-import { MarketsHeader } from '@/components/ModelPicks'
+import { EmptyNote, MarketsHeader } from '@/components/ModelPicks'
 import { StatTile } from '@/components/layout/StatTile'
 
 interface ScannerStats { n: number; roi: number; roiFirst: number; roiSecond: number; clv: number | null; first: string; last: string }
@@ -64,12 +64,13 @@ function ScannerVerdict({ s }: { s: ScannerStats | null }) {
 }
 
 export const dynamic = 'force-dynamic'
+export const metadata = { title: 'Kalshi edge study' }
 
 const pct = (v: number) => `${v >= 0 ? '+' : ''}${(Number(v) * 100).toFixed(1)}%`
 
 export default async function MarketsEdge() {
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
-  const [{ data: cal }, { data: pockets }, { data: paper }, scanner] = await Promise.all([
+  const [{ data: cal, error: calError }, { data: pockets }, { data: paper }, scanner] = await Promise.all([
     supabase.from('kalshi_calibration').select('season, band, n, mean_ask, mean_mid, yes_rate'),
     supabase.from('kalshi_pockets').select('id, status, disc_n, disc_roi, disc_p, conf_n, conf_roi, fwd_n, fwd_roi'),
     supabase.from('kalshi_pocket_trades').select('pocket_id, ticker, side, price').eq('game_date', today).order('ticker'),
@@ -80,15 +81,17 @@ export default async function MarketsEdge() {
   const rejected = all.length - shown.length
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8 space-y-10">
+    <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 space-y-10">
       <MarketsHeader
-        title="Edge"
-        description="Is Kalshi priced right? Every settled player prop since Nov 2025, priced just before tip. Pockets must pass a pre-registered test on last season, hold up this season, then win in forward paper trading."
+        title="Is Kalshi priced right?"
+        description="Mostly, yes. We check every settled player prop since Nov 2025 for groups of contracts that pay better than they should. A group has to win last season, this season and in paper trading before we’d trust it."
       />
 
       <ScannerVerdict s={scanner} />
 
-      {!cal?.length && all.length === 0 ? (
+      {calError ? (
+        <EmptyNote title="The study isn’t loading right now">It’s safe, just out of reach for the moment. Try again in a few minutes.</EmptyNote>
+      ) : !cal?.length && all.length === 0 ? (
         // One clear empty state instead of three sections saying "not run yet".
         <div className="rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-5">
           <p className="text-sm font-semibold text-[var(--text-primary)]">Waiting on last season&apos;s data</p>
@@ -98,8 +101,8 @@ export default async function MarketsEdge() {
             that pass, and their paper trades.
           </p>
           <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2">
-            <Link href="/markets" className="text-sm font-semibold text-primary">Today&apos;s model picks →</Link>
-            <Link href="/markets/props" className="text-sm font-semibold text-primary">Kalshi ladders →</Link>
+            <Link href="/markets" className="text-sm font-semibold text-[#A29BFE] hover:text-white">Today&apos;s LOCKs →</Link>
+            <Link href="/markets/props" className="text-sm font-semibold text-[#A29BFE] hover:text-white">All player props →</Link>
           </div>
         </div>
       ) : (<>
