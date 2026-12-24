@@ -258,6 +258,8 @@ async function runEnrichment(force = false) {
     return pages.flat().sort((a, b) => String(b.game_date).localeCompare(String(a.game_date)))
   }
 
+  // actualHitRate() ignores games older than 90 days, so older lines can never match.
+  const histLinesSince = new Date(Date.now() - 95 * 86400000).toISOString().slice(0, 10)
   async function loadPagedHistLines(): Promise<Record<string, unknown>[]> {
     const rows: Record<string, unknown>[] = []
     let from = 0
@@ -267,6 +269,7 @@ async function runEnrichment(force = false) {
         supabase
           .from('historical_prop_lines')
           .select('player_name, stat_type, direction, line, game_date')
+          .gte('game_date', histLinesSince)
           .in('player_name', uniqueNames)
           .order('id')
           .range(from, from + PAGE - 1),

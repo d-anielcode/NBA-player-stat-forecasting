@@ -4,7 +4,6 @@
 
 import { supabase } from '@/lib/supabase'
 import { cachedUnlessEmpty } from '@/lib/cache-tags'
-import { outOfSampleBuckets } from '@/lib/calibration'
 import { etYmd } from '@/lib/game-day'
 import { PageHero } from '@/components/layout/PageHero'
 import { StatTile } from '@/components/layout/StatTile'
@@ -64,36 +63,7 @@ function blankTierMap(): TierMap {
   }
 }
 
-function tally(map: TierMap, label: string, hit: boolean) {
-  if (map[label]) { map[label].total++; if (hit) map[label].hits++ }
-  map.ALL.total++; if (hit) map.ALL.hits++
-}
-
 // ── Data loading ──────────────────────────────────────────────────────────────
-
-// All-time totals: paginated lean query — only 3 columns, no date cutoff
-async function loadAllTimeTotals(): Promise<{ totals: TierMap; days: number }> {
-  const totals = blankTierMap()
-  const dates  = new Set<string>()
-  let from = 0
-  const PAGE = 1000
-  while (true) {
-    const { data: page } = await supabase
-      .from('prop_grades')
-      .select('game_date, confidence_label, hit')
-      .not('confidence_label', 'is', null)
-      .not('hit', 'is', null)
-      .range(from, from + PAGE - 1)
-    if (!page || page.length === 0) break
-    for (const row of page) {
-      tally(totals, row.confidence_label as string, row.hit as boolean)
-      dates.add(row.game_date as string)
-    }
-    if (page.length < PAGE) break
-    from += PAGE
-  }
-  return { totals, days: dates.size }
-}
 
 // Daily breakdown: reads from prop_results (same source as Model Performance on home page).
 // This ensures the daily breakdown always matches the authoritative aggregated results table,
@@ -168,72 +138,6 @@ function RoiCell({ row }: { row: RoiRow | undefined }) {
       <div className="text-[10px] text-white/45 tabular-nums">{Math.round((row.hits / row.n) * 100)}% hit · {row.n.toLocaleString()}</div>
     </td>
   )
-}
-
-const CALIB_BUCKETS = [
-  { label: '50–54', min: 50, max: 54 },
-  { label: '55–59', min: 55, max: 59 },
-  { label: '60–64', min: 60, max: 64 },
-  { label: '65–69', min: 65, max: 69 },
-  { label: '70–74', min: 70, max: 74 },
-  { label: '75–79', min: 75, max: 79 },
-  { label: '80–84', min: 80, max: 84 },
-  { label: '85+',   min: 85, max: 99 },
-]
-
-async function loadCalibrationData(): Promise<CalibrationData> {
-  const rows: { confidence_score: number; confidence_label: string; direction: string; stat_type: string; hit: boolean; game_date: string }[] = []
-  let from = 0
-  const PAGE = 1000
-  while (true) {
-    const { data: page } = await supabase
-      .from('prop_grades')
-      .select('confidence_score, confidence_label, direction, stat_type, hit, game_date')
-      .not('confidence_score', 'is', null)
-      .not('hit', 'is', null)
-      .range(from, from + PAGE - 1)
-    if (!page || page.length === 0) break
-    rows.push(...(page as typeof rows))
-    if (page.length < PAGE) break
-    from += PAGE
-  }
-
-  // Score buckets on the calibrated score, out of sample only (props graded after
-  // the calibration window); in-sample props match the curve by construction.
-  const { buckets, after: calibAfter, sampleSize: calibSample } = outOfSampleBuckets(rows, CALIB_BUCKETS)
-
-  // OVER vs UNDER split overall
-  const byDirection = {
-    over:  { hits: rows.filter((r) => r.direction === 'over'  && r.hit).length, total: rows.filter((r) => r.direction === 'over').length },
-    under: { hits: rows.filter((r) => r.direction === 'under' && r.hit).length, total: rows.filter((r) => r.direction === 'under').length },
-  }
-
-  // By label + direction
-  const byLabelDir: CalibrationData['byLabelDir'] = {}
-  for (const label of ['LOCK', 'PLAY', 'LEAN', 'FADE']) {
-    const sub = rows.filter((r) => r.confidence_label === label)
-    byLabelDir[label] = {
-      over:  { hits: sub.filter((r) => r.direction === 'over'  && r.hit).length, total: sub.filter((r) => r.direction === 'over').length },
-      under: { hits: sub.filter((r) => r.direction === 'under' && r.hit).length, total: sub.filter((r) => r.direction === 'under').length },
-    }
-  }
-
-  // By stat type (all labels)
-  const byStatType: Record<string, { hits: number; total: number }> = {}
-  for (const r of rows) {
-    if (!byStatType[r.stat_type]) byStatType[r.stat_type] = { hits: 0, total: 0 }
-    byStatType[r.stat_type].total++
-    if (r.hit) byStatType[r.stat_type].hits++
-  }
-
-  // Recommended OVER correction
-  const overRate  = byDirection.over.total  > 0 ? byDirection.over.hits  / byDirection.over.total  : null
-  const underRate = byDirection.under.total > 0 ? byDirection.under.hits / byDirection.under.total : null
-  const gap = (overRate != null && underRate != null) ? underRate - overRate : 0
-  // Each model score point ≈ 1% probability shift. Gap in % → score point correction.
-  const recommendedOverAdj = gap > 0 ? -Math.round(gap * 100) : 0
-
-  return { buckets, calibAfter, calibSample, byDirection, byLabelDir, byStatType, recommendedOverAdj, currentOverAdj: -3, sampleSize: rows.length }
 }
 
 // ── Streak data ───────────────────────────────────────────────────────────────
@@ -552,12 +456,6 @@ async function loadPropsDataFromSnapshot(): Promise<{
   if (error || !data) return null
 
   const row = data as unknown as SnapshotRow
-  // The snapshot is rebuilt once a night, right after grading, and nothing it
-  // holds changes in between. Accept it for 30 hours (one nightly cycle plus
-  // slack); a 6-hour limit sent most of the day to the slow live scan below.
-  const ageMs = Date.now() - new Date(row.computed_at).getTime()
-  if (ageMs > SNAPSHOT_MAX_AGE_MS) return null
-
   const dailyBreakdown = new Map<string, TierMap>()
   for (const { date, tiers } of row.daily_breakdown ?? [])
     dailyBreakdown.set(date, tiers)
@@ -565,23 +463,22 @@ async function loadPropsDataFromSnapshot(): Promise<{
   return { totals: row.totals, days: row.days, dailyBreakdown, calibration: row.calibration }
 }
 
-const SNAPSHOT_MAX_AGE_MS = 30 * 3600 * 1000
-
 // ── Cached loaders ────────────────────────────────────────────────────────────
 // This page reads ?tab=, so it renders on every request and `revalidate` above
 // does not cache it. The loaders are cached instead (30 min, and expired by the
-// grading routes), so the live prop_grades scan runs at most once per window.
+// grading routes), so the queries run at most once per window.
 // Maps are stored as entry arrays because the cache keeps JSON.
 
-type PropsData = { totals: TierMap; days: number; dailyBreakdown: [string, TierMap][]; calibration: CalibrationData }
+type PropsData = { totals: TierMap; days: number; dailyBreakdown: [string, TierMap][]; calibration: CalibrationData | null }
+
+const NO_PROPS: PropsData = { totals: blankTierMap(), days: 0, dailyBreakdown: [], calibration: null }
 
 const getPropsData = cachedUnlessEmpty<PropsData>(
   async () => {
-    // Try snapshot first (single fast SELECT). Fall back to live paginated queries.
+    // Snapshot only, however old. Rebuilding it here meant ~320 reads of prop_grades from a
+    // page view, which hit hardest when the database was already struggling.
     const snap = await loadPropsDataFromSnapshot()
-    if (snap) return { ...snap, dailyBreakdown: [...snap.dailyBreakdown] }
-    const [a, c] = await Promise.all([loadAllTimeTotals(), loadCalibrationData()])
-    return { totals: a.totals, days: a.days, dailyBreakdown: [], calibration: c }
+    return snap ? { ...snap, dailyBreakdown: [...snap.dailyBreakdown] } : NO_PROPS
   },
   (d) => d.totals.ALL.total === 0,
   'performance-props-v1',
