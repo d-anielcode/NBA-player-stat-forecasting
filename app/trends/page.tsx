@@ -190,27 +190,15 @@ async function getStreaks(hot: boolean): Promise<StreakEntry[]> {
 }
 
 async function getTierAccuracy(): Promise<TierAccuracy[]> {
-  // Read from prop_grades — pre-graded hit/miss records populated by /api/grade
+  // prop_results holds one tally per day and tier: ~200 rows, where the same 45 days
+  // of prop_grades is ~35,000 and was slow enough to help stall the database.
   const cutoff = new Date(Date.now() - 45 * 86400000).toISOString().slice(0, 10)
-  const gradeRows: Record<string, unknown>[] = []
-  let from = 0
-  const PAGE = 1000
-  while (true) {
-    const { data, error } = await supabase
-      .from('prop_grades')
-      .select('confidence_label, hit, game_date')
-      .not('confidence_label', 'is', null)
-      .not('hit', 'is', null)
-      .gte('game_date', cutoff)
-      .order('id')
-      .range(from, from + PAGE - 1)
-    if (error) { console.error('[trends] prop_grades error:', error.message); break }
-    if (!data || data.length === 0) break
-    gradeRows.push(...data)
-    if (data.length < PAGE) break
-    from += PAGE
-  }
-  if (gradeRows.length === 0) return []
+  const { data, error } = await supabase
+    .from('prop_results')
+    .select('date, confidence_label, hits, total')
+    .in('confidence_label', ['LOCK', 'PLAY', 'LEAN', 'FADE'])
+    .gte('date', cutoff)
+  if (error) { console.error('[trends] prop_results error:', error.message); return [] }
 
   const tally: Record<string, { hits: number; total: number }> = {
     LOCK: { hits: 0, total: 0 },
@@ -218,14 +206,11 @@ async function getTierAccuracy(): Promise<TierAccuracy[]> {
     LEAN: { hits: 0, total: 0 },
     FADE: { hits: 0, total: 0 },
   }
-
-  for (const row of gradeRows) {
-    const label = row.confidence_label as string
-    if (!(label in tally)) continue
+  for (const row of (data ?? []) as { date: string; confidence_label: string; hits: number; total: number }[]) {
     // Only LOCKs from the current model: older ones were a different, coin-flip-line rule.
-    if (label === 'LOCK' && !isLockModel(label, row.game_date as string)) continue
-    tally[label].total++
-    if (row.hit === true) tally[label].hits++
+    if (row.confidence_label === 'LOCK' && !isLockModel('LOCK', row.date)) continue
+    tally[row.confidence_label].total += Number(row.total)
+    tally[row.confidence_label].hits += Number(row.hits)
   }
 
   const ORDER: ConfidenceLabel[] = ['LOCK', 'PLAY', 'LEAN', 'FADE']

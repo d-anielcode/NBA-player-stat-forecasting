@@ -39,6 +39,7 @@ FIXTURE = os.path.join(ROOT, 'lib', '__tests__', 'fixtures', 'lock-model-cases.j
 COL = dict(points='points', rebounds='rebounds', assists='assists', steals='steals', blocks='blocks',
            three_pointers='fg3m', pra='pra')
 STATS = sorted(COL)
+DATA = os.path.join(ROOT, 'scripts', 'data')
 MIN_GAMES = 8
 MIN_MINUTES = 5
 LOCK_P, PER_DAY, PER_STAT = 0.75, 5, 2
@@ -106,13 +107,25 @@ def name_key():
     return key
 
 
+def with_seed(name, table, select, end):
+    """Settled days from scripts/data, newer days from the database.
+
+    Reading the whole history from Supabase is ~9,000 requests, enough to use up the free
+    plan's daily disk allowance and take the site down (2026-12-23). Re-seed once a season."""
+    seed = pd.read_csv(os.path.join(DATA, name))
+    fresh = fetch_range(table, select, date.fromisoformat(seed.game_date.max()) + timedelta(days=1), end)
+    return pd.concat([seed, fresh], ignore_index=True)
+
+
 def load():
     key, end = name_key(), date.today()
-    logs = fetch_range('player_game_logs', '*', date(2024, 10, 20), end)
+    logs = with_seed('lock_logs_seed.csv.gz', 'player_game_logs',
+                     'player_name,game_date,minutes,points,rebounds,assists,steals,blocks,fg3m,pra', end)
     logs['k'] = logs.player_name.map({n: key(n) for n in logs.player_name.unique()})
     logs = logs[logs.minutes >= MIN_MINUTES].sort_values(['k', 'game_date', 'minutes']).drop_duplicates(['k', 'game_date'], keep='last')
     # Two-sided prices start in March 2026.
-    h = fetch_range('prop_history', 'id,player_name,stat_type,line,direction,odds,cached_at,commence_time,game_date', date(2026, 3, 1), end)
+    h = with_seed('lock_lines_seed.csv.gz', 'prop_history',
+                  'player_name,stat_type,line,direction,odds,cached_at,commence_time,game_date', end)
     h['k'] = h.player_name.map({n: key(n) for n in h.player_name.unique()})
     for c in ('cached_at', 'commence_time'):
         h[c] = pd.to_datetime(h[c], utc=True, format='ISO8601')

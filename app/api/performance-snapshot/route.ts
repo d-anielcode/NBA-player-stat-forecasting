@@ -53,26 +53,42 @@ const CALIB_BUCKETS = [
 
 // ── Queries ───────────────────────────────────────────────────────────────────
 
-async function computeAllTimeTotals(db: DB) {
-  const totals = blankTierMap()
-  const dates  = new Set<string>()
-  let from = 0
+interface GradeRow {
+  confidence_score: number | null; confidence_label: string | null; direction: string; stat_type: string; hit: boolean; game_date: string
+}
+
+/** Every graded prop, read once and shared by the totals and the calibration. Pages by id
+ *  instead of offset, so the last page costs the database no more than the first. */
+async function loadGrades(db: DB): Promise<GradeRow[]> {
+  const rows: GradeRow[] = []
+  let after: number | string | null = null
   const PAGE = 1000
   while (true) {
-    const { data: page } = await db
+    let q = db
       .from('prop_grades')
-      .select('game_date, confidence_label, hit')
-      .not('confidence_label', 'is', null)
+      .select('id, confidence_score, confidence_label, direction, stat_type, hit, game_date')
       .not('hit', 'is', null)
       .order('id')
-      .range(from, from + PAGE - 1)
-    if (!page || page.length === 0) break
-    for (const row of page as { game_date: string; confidence_label: string; hit: boolean }[]) {
-      tally(totals, row.confidence_label, row.hit)
-      dates.add(row.game_date)
-    }
+      .limit(PAGE)
+    if (after != null) q = q.gt('id', after)
+    const { data, error } = await q
+    // A partial read would be saved as the real record: fail and keep the last good one.
+    if (error) throw new Error(`prop_grades: ${error.message}`)
+    const page = (data ?? []) as (GradeRow & { id: number | string })[]
+    rows.push(...page)
     if (page.length < PAGE) break
-    from += PAGE
+    after = page[page.length - 1].id
+  }
+  return rows
+}
+
+function computeAllTimeTotals(grades: GradeRow[]) {
+  const totals = blankTierMap()
+  const dates  = new Set<string>()
+  for (const row of grades) {
+    if (row.confidence_label == null) continue
+    tally(totals, row.confidence_label, row.hit)
+    dates.add(row.game_date)
   }
   return { totals, days: dates.size }
 }
@@ -101,23 +117,8 @@ async function computeDailyBreakdown(db: DB) {
   return top5.map((d) => ({ date: d, tiers: byDate.get(d)! }))
 }
 
-async function computeCalibration(db: DB) {
-  const rows: { confidence_score: number; confidence_label: string; direction: string; stat_type: string; hit: boolean; game_date: string }[] = []
-  let from = 0
-  const PAGE = 1000
-  while (true) {
-    const { data: page } = await db
-      .from('prop_grades')
-      .select('confidence_score, confidence_label, direction, stat_type, hit, game_date')
-      .not('confidence_score', 'is', null)
-      .not('hit', 'is', null)
-      .order('id')
-      .range(from, from + PAGE - 1)
-    if (!page || page.length === 0) break
-    rows.push(...(page as typeof rows))
-    if (page.length < PAGE) break
-    from += PAGE
-  }
+function computeCalibration(grades: GradeRow[]) {
+  const rows = grades.filter((r): r is GradeRow & { confidence_score: number; confidence_label: string } => r.confidence_score != null)
 
   // Bucketize on the CALIBRATED score, using only props graded after the calibration
   // window: the curve was fitted on the earlier props, so they'd match by construction.
@@ -193,13 +194,14 @@ export async function GET(req: Request) {
   try {
     const db = getServiceClient()
 
-    const [{ totals, days }, dailyBreakdown, calibrationBase, roi, clv] = await Promise.all([
-      computeAllTimeTotals(db),
+    const [grades, dailyBreakdown, roi, clv] = await Promise.all([
+      loadGrades(db),
       computeDailyBreakdown(db),
-      computeCalibration(db),
       computeRealOddsRoi(db),
       computePickClv(db),
     ])
+    const { totals, days } = computeAllTimeTotals(grades)
+    const calibrationBase = computeCalibration(grades)
     // Stored inside the calibration jsonb so no schema change is needed.
     const calibration = { ...calibrationBase, roi, clv }
 

@@ -63,7 +63,7 @@ function ScannerVerdict({ s }: { s: ScannerStats | null }) {
   )
 }
 
-export const revalidate = 300
+export const dynamic = 'force-dynamic'
 
 const pct = (v: number) => `${v >= 0 ? '+' : ''}${(Number(v) * 100).toFixed(1)}%`
 

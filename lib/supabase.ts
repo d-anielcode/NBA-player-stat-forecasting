@@ -30,12 +30,22 @@ if (!anonKey && !serviceKey) {
   throw new Error('Neither SUPABASE_SERVICE_KEY nor NEXT_PUBLIC_SUPABASE_ANON_KEY is set')
 }
 
+/** Reads give up after this long. A healthy one takes well under a second; when the database
+ *  is stuck, waiting longer only hangs the page and holds a connection it needs to recover. */
+const READ_TIMEOUT_MS = 12_000
+
+const fetchWithTimeout: typeof fetch = (input, init) => {
+  if (init?.method && init.method !== 'GET' && init.method !== 'HEAD') return fetch(input, init)
+  const limit = AbortSignal.timeout(READ_TIMEOUT_MS)
+  return fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, limit]) : limit })
+}
+
 // Use service key (bypasses RLS) for server-side operations.
 // Falls back to anon key only if service key is missing (dev/misconfiguration).
 export const supabase = createClient(
   supabaseUrl,
   serviceKey ?? anonKey!,
-  { auth: { persistSession: false, autoRefreshToken: false } }
+  { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: fetchWithTimeout } }
 )
 
 /**

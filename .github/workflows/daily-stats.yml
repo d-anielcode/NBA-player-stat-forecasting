@@ -1,17 +1,14 @@
 name: Daily NBA Stats Refresh
 
-# Two runs per day (EDT, UTC-4):
-#   09:00 UTC = 5:00 AM EDT — full pipeline: grade, stats, defense, props, enrich, streak, parlay
-#   15:00 UTC = 11:00 AM EDT — defense stats + re-enrich only (lines shift midday)
+# Manual only. The ordered pipeline (pipeline-overnight / midday / pretip) and the PC
+# defense task do all of this on a schedule; running it here as well doubled the load on
+# the free-tier database, and most runs hit the 20-minute limit waiting on stats.nba.com.
 #
 # All Vercel API calls pass Authorization: Bearer CRON_SECRET so they pass requireCronAuth.
 # Add CRON_SECRET to GitHub repo secrets (same value as the Vercel CRON_SECRET env var).
 
 on:
-  schedule:
-    - cron: '0 9 * * *'    # 5:00 AM EDT — full pipeline
-    - cron: '0 15 * * *'   # 11:00 AM EDT — defense stats + enrich only
-  workflow_dispatch:        # Manual trigger also runs the full pipeline
+  workflow_dispatch:
 
 jobs:
   refresh:
