@@ -43,6 +43,10 @@ const securityHeaders = [
 ]
 
 const nextConfig: NextConfig = {
+  async redirects() {
+    // The Kalshi page used to live here before it became the home page.
+    return [{ source: '/markets', destination: '/', permanent: false }]
+  },
   async headers() {
     return [
       {

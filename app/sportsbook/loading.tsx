@@ -1,7 +1,6 @@
 import { Bone, CardGridSkeleton, SkeletonPage } from '@/components/layout/Skeletons'
 
-// Home slate placeholder. It is also the fallback for any route that has no
-// loading.tsx of its own, so it carries no page-specific text.
+// Sportsbook slate placeholder.
 export default function Loading() {
   return (
     <SkeletonPage gap="gap-8">

@@ -2,7 +2,8 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { modeOf, tabHref } from '@/lib/mode'
+import { useMode } from '@/components/ModeProvider'
+import { isTabActive, tabHref } from '@/lib/mode'
 
 const TABS = [
   {
@@ -69,7 +70,7 @@ const TABS = [
 
 export function MobileNav() {
   const pathname = usePathname()
-  const mode = modeOf(pathname)
+  const mode = useMode()
 
   return (
     <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 backdrop-blur-xl"
@@ -77,7 +78,7 @@ export function MobileNav() {
       <div className="flex items-center">
         {TABS.map(({ label, href: base, icon }) => {
           const href = tabHref(base, mode)
-          const isActive = href === '/' || href === '/markets' ? pathname === href : pathname.startsWith(href)
+          const isActive = isTabActive(href, pathname)
           return (
             <Link
               key={href}

@@ -233,7 +233,7 @@ export default async function GamePage({
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 flex flex-col gap-6">
       <Link
-        href="/"
+        href="/sportsbook"
         className="inline-flex items-center gap-1.5 text-sm text-white/50 hover:text-white transition-colors w-fit focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded"
       >
         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">

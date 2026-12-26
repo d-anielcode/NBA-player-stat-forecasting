@@ -101,7 +101,7 @@ export default async function MarketsEdge() {
             that pass, and their paper trades.
           </p>
           <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2">
-            <Link href="/markets" className="text-sm font-semibold text-[#A29BFE] hover:text-white">Today&apos;s LOCKs →</Link>
+            <Link href="/" className="text-sm font-semibold text-[#A29BFE] hover:text-white">Today&apos;s LOCKs →</Link>
             <Link href="/markets/props" className="text-sm font-semibold text-[#A29BFE] hover:text-white">All player props →</Link>
           </div>
         </div>
