@@ -3,9 +3,9 @@ import { KALSHI_BACKTEST as B, KALSHI_LOCK_START } from '@/lib/kalshi/locks'
 import { dayLabel, signedPct } from '@/components/ModelPicks'
 import { summarizeRecord, type GradedRow } from '@/lib/kalshi/model-picks'
 
-const pct1 = (x: number) => `${(x * 100).toFixed(1).replace(/\.0$/, '')}%`
+export const pct1 = (x: number) => `${(x * 100).toFixed(1).replace(/\.0$/, '')}%`
 
-function Panel({ title, value, tone, children }: { title: string; value: string; tone: string; children: ReactNode }) {
+export function Panel({ title, value, tone, children }: { title: string; value: string; tone: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-1 rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/70 p-4 sm:p-5">
       <h3 className="text-xs font-semibold text-white/60">{title}</h3>

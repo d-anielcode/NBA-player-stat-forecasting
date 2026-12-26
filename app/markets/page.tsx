@@ -1,4 +1,5 @@
 import { getLockBoard } from '@/lib/kalshi/locks-data'
+import { getWinnerBoard } from '@/lib/kalshi/winners-data'
 import { slateDay } from '@/lib/kalshi/live'
 import { KALSHI_BACKTEST, RULE } from '@/lib/kalshi/locks'
 import { dayLabel, EmptyNote, MarketsHeader, PriceStamp, TextLink, tipTime } from '@/components/ModelPicks'
@@ -6,6 +7,7 @@ import { AutoRefresh } from '@/components/AutoRefresh'
 import { LockCard } from '@/components/kalshi/LockCard'
 import { KalshiLockRecord } from '@/components/kalshi/LockRecord'
 import { RecentLocks } from '@/components/kalshi/RecentLocks'
+import { Winners } from '@/components/kalshi/Winners'
 import { StatTile } from '@/components/layout/StatTile'
 import { Reveal } from '@/components/motion/Reveal'
 import { summarizeRecord } from '@/lib/kalshi/model-picks'
@@ -14,7 +16,7 @@ export const dynamic = 'force-dynamic'
 export const metadata = { title: 'Kalshi LOCKs' }
 
 export default async function MarketsHome() {
-  const board = await getLockBoard()
+  const [board, winners] = await Promise.all([getLockBoard(), getWinnerBoard()])
   const { cards, date } = board
   const today = date === slateDay()
   const record = summarizeRecord(board.rows)
@@ -68,6 +70,7 @@ export default async function MarketsHome() {
         )}
       </section>
 
+      <Winners board={winners} />
       <KalshiLockRecord rows={board.rows} ok={board.recordOk} />
       <RecentLocks rows={board.rows.filter((r) => r.game_date !== date || r.result != null)} limit={10} />
 

@@ -2,6 +2,7 @@
 // the live market instead of whatever the last pipeline run stored in kalshi_markets.
 import { unstable_cache } from 'next/cache'
 import { etYmd } from '@/lib/game-day'
+import { ABBR_TO_TEAM, normalizeTeamAbbr } from '@/lib/team-abbr'
 import type { MarketRow, MarketStat } from '@/lib/kalshi/ladder'
 
 const BASE = 'https://api.elections.kalshi.com/trade-api/v2'
@@ -84,6 +85,21 @@ async function get(path: string, params: Record<string, string>): Promise<{ mark
   }
 }
 
+async function openMarkets(series: string): Promise<RawMarket[]> {
+  const out: RawMarket[] = []
+  let cursor = ''
+  do {
+    const page = await get('/markets', { series_ticker: series, status: 'open', limit: '1000', ...(cursor && { cursor }) })
+    out.push(...(page.markets ?? []))
+    cursor = page.cursor ?? ''
+  } while (cursor)
+  return out
+}
+
+/** The current slate day if it still has contracts, else the next day that does. */
+const nextDate = (all: { game_date: string }[], today: string) =>
+  all.reduce((d, m) => (m.game_date < d ? m.game_date : d), all[0]?.game_date ?? today)
+
 export interface Slate { date: string; markets: LiveMarket[]; fetchedAt: string }
 
 /** Every open player prop on the current slate, or on the next one Kalshi has listed. */
@@ -91,25 +107,52 @@ export async function fetchSlate(now = new Date()): Promise<Slate> {
   const seenAt = now.toISOString()
   const today = slateDay(now)
   const lists = await Promise.all(Object.keys(SERIES).map(async (series) => {
-    const out: LiveMarket[] = []
-    let cursor = ''
-    do {
-      const page = await get('/markets', { series_ticker: series, status: 'open', limit: '1000', ...(cursor && { cursor }) })
-      for (const raw of page.markets ?? []) {
-        const m = parseMarket(raw, seenAt)
-        if (m && m.game_date >= today) out.push(m)
-      }
-      cursor = page.cursor ?? ''
-    } while (cursor)
-    return out
+    const raws = await openMarkets(series)
+    return raws.flatMap((raw) => parseMarket(raw, seenAt) ?? []).filter((m) => m.game_date >= today)
   }))
   const all = lists.flat()
-  const date = all.reduce((d, m) => (m.game_date < d ? m.game_date : d), all[0]?.game_date ?? today)
+  const date = nextDate(all, today)
   return { date, markets: all.filter((m) => m.game_date === date), fetchedAt: seenAt }
 }
 
 /** fetchSlate shared by every page and visitor, at most a minute old. */
 export const getSlate = unstable_cache(() => fetchSlate(), ['kalshi-slate-v1'], { revalidate: 60 })
+
+/** One team's "wins the game" contract. */
+export interface WinnerMarket {
+  ticker: string
+  /** Prizm's team code. */
+  team: string
+  away: string
+  home: string
+  game_date: string
+  tip: string | null
+  yes_bid: number | null
+  yes_ask: number | null
+}
+
+export function parseWinner(raw: RawMarket): WinnerMarket | null {
+  const [series, , code] = raw.ticker.split('-')
+  const game = parseTicker(raw.ticker)
+  const team = normalizeTeamAbbr(code)
+  if (series !== 'KXNBAGAME' || !game || !team || !ABBR_TO_TEAM[team]) return null
+  return {
+    ticker: raw.ticker, team, ...game, tip: tipOf(raw.occurrence_datetime),
+    yes_bid: quote(raw.yes_bid_dollars), yes_ask: quote(raw.yes_ask_dollars),
+  }
+}
+
+export interface WinnerSlate { date: string; markets: WinnerMarket[]; fetchedAt: string }
+
+/** Every open winner contract on the current slate, or on the next one Kalshi has listed. */
+export async function fetchWinners(now = new Date()): Promise<WinnerSlate> {
+  const today = slateDay(now)
+  const all = (await openMarkets('KXNBAGAME')).flatMap((raw) => parseWinner(raw) ?? []).filter((m) => m.game_date >= today)
+  const date = nextDate(all, today)
+  return { date, markets: all.filter((m) => m.game_date === date), fetchedAt: now.toISOString() }
+}
+
+export const getWinners = unstable_cache(() => fetchWinners(), ['kalshi-winners-v1'], { revalidate: 60 })
 
 export interface MarketState {
   tip: string | null

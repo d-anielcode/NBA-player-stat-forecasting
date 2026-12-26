@@ -1,11 +1,12 @@
 import Link from 'next/link'
 import { STAT_LABEL, type MarketStat } from '@/lib/kalshi/ladder'
-import { getLockRows, getRetiredRows } from '@/lib/kalshi/locks-data'
+import { getLockRows, getRetiredRows, getWinnerRows } from '@/lib/kalshi/locks-data'
 import { summarizeBy, summarizeRecord, type RecordSummary } from '@/lib/kalshi/model-picks'
 import { EmptyNote, MarketsHeader, signedPct } from '@/components/ModelPicks'
 import { StatTile } from '@/components/layout/StatTile'
 import { KalshiLockRecord } from '@/components/kalshi/LockRecord'
 import { RecentLocks } from '@/components/kalshi/RecentLocks'
+import { WinnerRecord } from '@/components/kalshi/Winners'
 
 export const dynamic = 'force-dynamic'
 export const metadata = { title: 'Kalshi record' }
@@ -31,7 +32,7 @@ function ByGroup({ title, groups }: { title: string; groups: { key: string; labe
 }
 
 export default async function MarketsPerformance() {
-  const [{ value: rows, ok }, { value: old }] = await Promise.all([getLockRows(), getRetiredRows()])
+  const [{ value: rows, ok }, { value: old }, winners] = await Promise.all([getLockRows(), getRetiredRows(), getWinnerRows()])
   const r = summarizeRecord(rows)
   const open = rows.filter((x) => x.result == null).length
   const retired = summarizeRecord(old)
@@ -58,6 +59,12 @@ export default async function MarketsPerformance() {
       <RecentLocks rows={rows} title="Every LOCK" />
       {byStat.length > 0 && <ByGroup title="By stat" groups={byStat} />}
       <KalshiLockRecord rows={rows} ok={ok} />
+
+      <section aria-labelledby="team-winners" className="flex flex-col gap-3">
+        <h2 id="team-winners" className="text-lg font-bold text-white">Heavy favourites to win</h2>
+        <WinnerRecord rows={winners.value} ok={winners.ok} />
+        <RecentLocks rows={winners.value} title="Every team saved" />
+      </section>
 
       {retired.n > 0 && (
         <details className="group rounded-2xl border border-white/[0.07] bg-[var(--bg-surface)]/40">

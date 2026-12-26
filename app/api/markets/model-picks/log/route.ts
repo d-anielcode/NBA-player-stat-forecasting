@@ -1,8 +1,9 @@
 // /api/markets/model-picks/log
 //
-// Grades finished Kalshi LOCKs from Kalshi's own results, then saves today's LOCKs
-// (lib/kalshi/locks.ts) for games tipping in the next 6 hours. A saved LOCK never changes:
-// the record is exactly what the site showed before tip.
+// Grades finished Kalshi picks from Kalshi's own results, then saves today's LOCKs
+// (lib/kalshi/locks.ts) for games tipping in the next 6 hours and heavy favourites to win
+// (lib/kalshi/winners.ts) in the next 3. A saved pick never changes: the record is exactly
+// what the site showed before tip.
 //
 // Runs as the last step of /api/slate-refresh and /api/results-refresh (Vercel crons), with
 // the kalshi_live pipeline phase as a backup. Running it twice is harmless.
@@ -10,9 +11,10 @@ import { NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
 import { requireCronAuth } from '@/lib/api-auth'
 import { logger } from '@/lib/logger'
-import { fetchSlate, fetchStates } from '@/lib/kalshi/live'
+import { fetchSlate, fetchStates, fetchWinners } from '@/lib/kalshi/live'
 import { expireLocks, findLocks } from '@/lib/kalshi/locks-data'
-import { gradeRows, LOCK_KIND, lockRow, RULE, type OpenRow } from '@/lib/kalshi/locks'
+import { gradeRows, inWindow, LOCK_KIND, lockRow, RULE, type OpenRow } from '@/lib/kalshi/locks'
+import { isHeavyFavourite, WINNER_RULE, winnerRow } from '@/lib/kalshi/winners'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -46,18 +48,30 @@ async function saveLocks(now: Date) {
   return { game_date: date, markets: markets.length, already_saved: saved.length, saved: locks.length }
 }
 
+async function saveWinners(now: Date) {
+  const { markets } = await fetchWinners(now)
+  const rows = markets.filter((m) => isHeavyFavourite(m) && inWindow(m.tip, now, WINNER_RULE.windowHours)).map(winnerRow)
+  if (rows.length > 0) {
+    // The first save wins, so a later check can't improve the price on the record.
+    const { error } = await supabase.from('kalshi_model_picks').upsert(rows, { onConflict: 'ticker,side', ignoreDuplicates: true })
+    if (error) throw new Error(`save winners: ${error.message}`)
+  }
+  return { winner_markets: markets.length, winners_qualifying: rows.length }
+}
+
 export async function GET(req: Request) {
   const authError = requireCronAuth(req)
   if (authError) return authError
   const now = new Date()
-  // Separate, so a grading problem can't cost the day its LOCKs.
-  const [graded, today] = await Promise.allSettled([gradeFinished(), saveLocks(now)])
+  // Separate, so a problem with one can't cost the day the others.
+  const [graded, today, winners] = await Promise.allSettled([gradeFinished(), saveLocks(now), saveWinners(now)])
   expireLocks()
-  const errors = [graded, today].flatMap((r) => (r.status === 'rejected' ? [String(r.reason?.message ?? r.reason)] : []))
+  const errors = [graded, today, winners].flatMap((r) => (r.status === 'rejected' ? [String(r.reason?.message ?? r.reason)] : []))
   if (errors.length > 0) logger.error('[/api/markets/model-picks/log] failed', { errors })
   return NextResponse.json({
     graded: graded.status === 'fulfilled' ? graded.value : null,
     ...(today.status === 'fulfilled' ? today.value : {}),
+    ...(winners.status === 'fulfilled' ? winners.value : {}),
     ...(errors.length > 0 && { error: errors.join('; ') }),
   }, { status: errors.length > 0 ? 500 : 200 })
 }
