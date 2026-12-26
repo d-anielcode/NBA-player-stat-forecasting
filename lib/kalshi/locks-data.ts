@@ -13,15 +13,18 @@ import { loadLogs, loadMarkets } from '@/lib/kalshi/ladder-data'
 import {
   chooseLocks, inWindow, LOCK_KIND, lockPriced, lockSamples, qualify, type LockCandidate,
 } from '@/lib/kalshi/locks'
+import { WINNER_KIND } from '@/lib/kalshi/winners'
 
 const LOCKS_TAG = 'kalshi-locks'
+/** kalshi_model_picks.kind of the model LOCKs replaced. */
+const RETIRED_KINDS = ['exact', 'stretched']
 /** Enough to reach 40 games back across the summer. */
 export const HISTORY_DAYS = 300
 const HISTORY_BLOCK_MS = 3 * 3_600_000
 const DB_WAIT_MS = 8_000
 
 /** `load`, or `fallback` when it fails or takes too long, so one slow source can't hang a page. */
-async function soft<T>(what: string, load: Promise<T>, fallback: T): Promise<{ value: T; ok: boolean }> {
+export async function soft<T>(what: string, load: Promise<T>, fallback: T): Promise<{ value: T; ok: boolean }> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error(`no answer in ${DB_WAIT_MS / 1000}s`)), DB_WAIT_MS)
@@ -79,12 +82,12 @@ export async function getHistory(date: string): Promise<{ logs: Map<string, Ladd
 
 // ── Saved picks ─────────────────────────────────────────────────────────────
 
-export interface PickRow {
+export interface PickRow<Stat extends string = MarketStat> {
   id: number
   ticker: string
   side: 'yes' | 'no'
   player: string
-  stat: MarketStat
+  stat: Stat
   strike: number
   game_date: string
   tier: string
@@ -98,28 +101,34 @@ export interface PickRow {
   pnl: number | null
 }
 
-async function readRows(client: SupabaseClient, locks: boolean): Promise<PickRow[]> {
-  const out: PickRow[] = []
+/** A team to win; `player` holds the team's name. */
+export type WinnerRow = PickRow<typeof WINNER_KIND>
+
+async function readRows<Stat extends string = MarketStat>(client: SupabaseClient, kinds: string[]): Promise<PickRow<Stat>[]> {
+  const out: PickRow<Stat>[] = []
   for (let from = 0; ; from += 1000) {
-    const q = client.from('kalshi_model_picks')
+    const { data, error } = await client.from('kalshi_model_picks')
       .select('id, ticker, side, player, stat, strike, game_date, tier, kind, model_p, price, fee, logged_at, result, won, pnl')
-    const { data, error } = await (locks ? q.eq('kind', LOCK_KIND) : q.neq('kind', LOCK_KIND))
+      .in('kind', kinds)
       .order('game_date', { ascending: false }).order('id', { ascending: false }).range(from, from + 999)
     if (error) throw new Error(`kalshi_model_picks: ${error.message}`)
     // Postgres numerics can arrive as strings.
     out.push(...(data ?? []).map((r) => ({
       ...r, strike: Number(r.strike), model_p: Number(r.model_p), price: Number(r.price), fee: Number(r.fee),
       pnl: r.pnl == null ? null : Number(r.pnl),
-    }) as PickRow))
+    }) as PickRow<Stat>))
     if (!data || data.length < 1000) return out
   }
 }
 
-const cachedLockRows = unstable_cache(() => readRows(supabase, true), ['kalshi-lock-rows-v1'], { revalidate: 300, tags: [LOCKS_TAG] })
-const cachedOldRows = unstable_cache(() => readRows(supabase, false), ['kalshi-old-rows-v1'], { revalidate: 3600, tags: [LOCKS_TAG] })
+const cachedLockRows = unstable_cache(() => readRows(supabase, [LOCK_KIND]), ['kalshi-lock-rows-v1'], { revalidate: 300, tags: [LOCKS_TAG] })
+const cachedWinnerRows = unstable_cache(() => readRows<WinnerRow['stat']>(supabase, [WINNER_KIND]), ['kalshi-winner-rows-v1'], { revalidate: 300, tags: [LOCKS_TAG] })
+const cachedOldRows = unstable_cache(() => readRows(supabase, RETIRED_KINDS), ['kalshi-old-rows-v1'], { revalidate: 3600, tags: [LOCKS_TAG] })
 
 /** Saved LOCKs, newest first. */
 export const getLockRows = () => soft('saved LOCKs', cachedLockRows(), [])
+/** Saved team winners, newest first. */
+export const getWinnerRows = () => soft('saved winners', cachedWinnerRows(), [])
 /** Picks from the model this rule replaced. */
 export const getRetiredRows = () => soft('retired picks', cachedOldRows(), [])
 

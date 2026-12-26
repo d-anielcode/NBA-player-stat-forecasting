@@ -1,7 +1,8 @@
 import Link from 'next/link'
 import { cents, dayLabel } from '@/components/ModelPicks'
 import { rungLabel } from '@/lib/kalshi/model-picks'
-import type { PickRow } from '@/lib/kalshi/locks-data'
+import type { PickRow, WinnerRow } from '@/lib/kalshi/locks-data'
+import { WINNER_KIND } from '@/lib/kalshi/winners'
 
 const RESULT = {
   won: { label: 'Hit', tone: 'text-[var(--color-lock)]' },
@@ -9,10 +10,10 @@ const RESULT = {
   void: { label: 'Sat out', tone: 'text-white/50' },
   open: { label: 'Open', tone: 'text-white/60' },
 }
-const outcome = (r: PickRow) => RESULT[r.result == null ? 'open' : r.result === 'void' ? 'void' : r.won ? 'won' : 'lost']
+const outcome = (r: PickRow | WinnerRow) => RESULT[r.result == null ? 'open' : r.result === 'void' ? 'void' : r.won ? 'won' : 'lost']
 
 /** Saved picks grouped by day, newest first. */
-export function RecentLocks({ rows, limit, title = 'Recent LOCKs' }: { rows: PickRow[]; limit?: number; title?: string }) {
+export function RecentLocks({ rows, limit, title = 'Recent LOCKs' }: { rows: (PickRow | WinnerRow)[]; limit?: number; title?: string }) {
   const shown = limit ? rows.slice(0, limit) : rows
   if (shown.length === 0) return null
   const days = [...new Set(shown.map((r) => r.game_date))]
@@ -38,8 +39,10 @@ export function RecentLocks({ rows, limit, title = 'Recent LOCKs' }: { rows: Pic
                   return (
                     <li key={r.id} className="flex items-center gap-3 px-4 py-3">
                       <div className="min-w-0 flex-1">
-                        <Link href={`/player/${encodeURIComponent(r.player)}`} className="block truncate font-semibold text-white hover:underline">{r.player}</Link>
-                        <p className="text-xs text-white/55">{r.side === 'no' && 'No on '}{rungLabel(r.stat, r.strike)}</p>
+                        {r.stat === WINNER_KIND
+                          ? <p className="truncate font-semibold text-white">{r.player}</p>
+                          : <Link href={`/player/${encodeURIComponent(r.player)}`} className="block truncate font-semibold text-white hover:underline">{r.player}</Link>}
+                        <p className="text-xs text-white/55">{r.side === 'no' && 'No on '}{r.stat === WINNER_KIND ? 'To win' : rungLabel(r.stat, r.strike)}</p>
                       </div>
                       <span className="font-mono text-sm tabular-nums text-white/60">{cents(r.price)}</span>
                       <span className={`w-16 text-right text-sm font-bold ${o.tone}`}>{o.label}</span>

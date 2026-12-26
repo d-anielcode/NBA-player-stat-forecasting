@@ -56,3 +56,5 @@ graphify-out/
 
 # Kalshi price downloads for scripts/kalshi_edges/lock_backtest.py
 scripts/data/kalshi_cache/
+scripts/data/soccer_cache/
+scripts/data/nba_cache/
