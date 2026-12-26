@@ -1,0 +1,321 @@
+import { supabase } from '@/lib/supabase'
+import { fetchEspnRosters, resolvePlayerTeam } from '@/lib/rosters'
+import GamePropsTable from '@/components/GamePropsTable'
+import { loadLineupMap, normalizePlayerName } from '@/lib/lineups'
+import { fetchEspnInjuries } from '@/lib/espn-injuries'
+import { uniqueProps } from '@/lib/dedup'
+import Link from 'next/link'
+import { notFound } from 'next/navigation'
+import { PageHero } from '@/components/layout/PageHero'
+import { StatTile } from '@/components/layout/StatTile'
+import { TEAM_ABBR } from '@/lib/team-abbr'
+import type { AltLine, OpponentCtx, Prop, PropWithAlts, StatType } from '@/types'
+
+function getStatRank(row: Record<string, number | null>, stat: StatType): number | null {
+  if (stat === 'points')        return row['pts_rank']  ?? null
+  if (stat === 'rebounds')      return row['reb_rank']  ?? null
+  if (stat === 'assists')       return row['ast_rank']  ?? null
+  if (stat === 'steals')        return row['stl_rank']  ?? null
+  if (stat === 'blocks')        return row['blk_rank']  ?? null
+  if (stat === 'three_pointers') return row['fg3m_rank'] ?? null
+  if (stat === 'pra') {
+    const p = row['pts_rank'], r = row['reb_rank'], a = row['ast_rank']
+    if (p != null && r != null && a != null) return Math.round((p + r + a) / 3)
+  }
+  return null
+}
+
+export const revalidate = 0
+export const metadata = { title: 'Game props' }
+
+async function getGameProps(gameId: string): Promise<PropWithAlts[]> {
+  const [{ data, error }, { data: alts }] = await Promise.all([
+    supabase
+      .from('props')
+      .select('id, player_name, game_id, stat_type, line, direction, odds, sportsbook, opening_line, '
+        + 'confidence_score, confidence_label, confidence_reason, home_team, away_team, commence_time')
+      .eq('game_id', gameId)
+      .order('confidence_score', { ascending: false, nullsFirst: false }),
+    supabase
+      .from('prop_alts')
+      .select('player_name, stat_type, line, direction, odds')
+      .eq('game_id', gameId),
+  ])
+
+  if (error) {
+    console.error('[game] Supabase error:', error.message)
+    return []
+  }
+
+  const props = uniqueProps((data ?? []) as unknown as Prop[])
+  const altRows = (alts ?? []) as (AltLine & { player_name: string; stat_type: string })[]
+
+  return props.map((p) => ({
+    ...p,
+    altLines: altRows
+      .filter((a) => a.player_name === p.player_name && a.stat_type === p.stat_type && a.direction === p.direction)
+      .sort((a, b) => a.line - b.line)
+      .map(({ line, direction, odds }) => ({ line, direction, odds })),
+  }))
+}
+
+async function buildOppCtx(props: PropWithAlts[]): Promise<Map<string, OpponentCtx>> {
+  const result = new Map<string, OpponentCtx>()
+  if (props.length === 0) return result
+
+  const sample = props[0]
+  const homeAbbr = sample.home_team ? (TEAM_ABBR[sample.home_team] ?? null) : null
+  const awayAbbr = sample.away_team ? (TEAM_ABBR[sample.away_team] ?? null) : null
+  const teamAbbrs = [homeAbbr, awayAbbr].filter(Boolean) as string[]
+  if (teamAbbrs.length === 0) return result
+
+  // Load defense stats + game logs + opponent leaks in parallel
+  const uniqueNames = [...new Set(props.map((p) => p.player_name))]
+  const [{ data: defRows }, { data: logsRaw }, { data: leakRows }, roster] = await Promise.all([
+    supabase.from('team_defense_stats').select('*').in('team_abbreviation', teamAbbrs),
+    supabase
+      .from('player_game_logs')
+      .select('player_name, matchup, is_home')
+      .in('player_name', uniqueNames)
+      .order('game_date', { ascending: false })
+      .limit(uniqueNames.length * 3),
+    supabase
+      .from('opponent_stat_leaks')
+      .select('opponent_team, stat_type, over_hit_rate')
+      .in('opponent_team', teamAbbrs),
+    fetchEspnRosters(),
+  ])
+
+  // Build defMap and leakMap
+  const defMap = new Map<string, Record<string, number | null>>()
+  for (const row of defRows ?? []) defMap.set(row.team_abbreviation as string, row as Record<string, number | null>)
+
+  const leakMap = new Map<string, number>()
+  for (const row of leakRows ?? []) {
+    leakMap.set(`${row.opponent_team}|${row.stat_type}`, Number(row.over_hit_rate))
+  }
+
+  // Latest game log per player (fallback when the roster doesn't list them)
+  const latestMatchup = new Map<string, string>()
+  for (const log of logsRaw ?? []) {
+    if (!latestMatchup.has(log.player_name as string) && log.matchup) {
+      latestMatchup.set(log.player_name as string, log.matchup as string)
+    }
+  }
+
+  for (const prop of props) {
+    if (!prop.id) continue
+    // Current ESPN roster first (players move teams), latest game log as fallback.
+    const oppAbbr = resolvePlayerTeam(prop.player_name, latestMatchup.get(prop.player_name),
+      homeAbbr, awayAbbr, roster).opponentAbbr
+    if (!oppAbbr) continue
+    const defRow = defMap.get(oppAbbr) ?? null
+    const rank = defRow ? getStatRank(defRow, prop.stat_type) : null
+    const overHitRate = leakMap.get(`${oppAbbr}|${prop.stat_type}`) ?? null
+    result.set(prop.id, { oppAbbr, rank, overHitRate })
+  }
+
+  return result
+}
+
+// ── Prop result grading for completed games ───────────────────────────────────
+export interface PropResult {
+  hit:    boolean | null   // null = DNP / no log
+  actual: number  | null
+}
+
+function getActualForStat(log: Record<string, unknown>, stat: StatType): number | null {
+  if (stat === 'points')         return Number(log.points   ?? 0)
+  if (stat === 'rebounds')       return Number(log.rebounds ?? 0)
+  if (stat === 'assists')        return Number(log.assists  ?? 0)
+  if (stat === 'steals')         return Number(log.steals   ?? 0)
+  if (stat === 'blocks')         return Number(log.blocks   ?? 0)
+  if (stat === 'three_pointers') return Number(log.fg3m     ?? 0)
+  if (stat === 'pra')            return Number(log.pra      ?? 0)
+  return null
+}
+
+async function gradeGameProps(
+  props: PropWithAlts[],
+  commenceTime: string | null,
+): Promise<Map<string, PropResult>> {
+  const results = new Map<string, PropResult>()
+  if (!commenceTime || new Date(commenceTime) > new Date()) return results  // game not yet played
+
+  // Game date in ET
+  const gameDate = new Date(commenceTime).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+  const uniqueNames = [...new Set(props.map((p) => p.player_name))]
+
+  const { data: logsRaw } = await supabase
+    .from('player_game_logs')
+    .select('player_name, game_date, points, rebounds, assists, steals, blocks, fg3m, pra, minutes')
+    .in('player_name', uniqueNames)
+    .eq('game_date', gameDate)
+
+  const logIndex = new Map<string, Record<string, unknown>>()
+  for (const log of logsRaw ?? []) logIndex.set(log.player_name as string, log as Record<string, unknown>)
+
+  for (const prop of props) {
+    if (!prop.id) continue
+    const log = logIndex.get(prop.player_name)
+    if (!log || Number(log.minutes ?? 0) < 5) {
+      results.set(prop.id, { hit: null, actual: null })
+      continue
+    }
+    const actual = getActualForStat(log, prop.stat_type)
+    const hit = actual === null ? null
+      : prop.direction === 'over' ? actual > prop.line : actual < prop.line
+    results.set(prop.id, { hit, actual })
+  }
+
+  return results
+}
+
+/** Players on tonight's props who are listed as out, doubtful or questionable. */
+async function injuriesForGame(propPlayers: string[], commenceTime: string | null) {
+  // The report is live, so it says nothing about a game that has already started.
+  if (!commenceTime || new Date(commenceTime) <= new Date()) return []
+  const report = await fetchEspnInjuries()
+  return propPlayers.flatMap((playerName) => {
+    const status = report.get(normalizePlayerName(playerName))?.status
+    return status && status !== 'active' ? [{ playerName, status }] : []
+  })
+}
+
+function formatGameTime(iso: string | undefined | null): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  const month = d.toLocaleDateString('en-US', { month: 'short', timeZone: 'America/New_York' })
+  const day = d.toLocaleDateString('en-US', { day: 'numeric', timeZone: 'America/New_York' })
+  const time = d.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'America/New_York',
+  })
+  return `${month} ${day} · ${time} ET`
+}
+
+export default async function GamePage({
+  params,
+}: {
+  params: Promise<{ id: string }>
+}) {
+  const { id } = await params
+  const gameId = decodeURIComponent(id)
+  const props = await getGameProps(gameId)
+  if (props.length === 0) notFound()
+  const uniquePropPlayers = [...new Set(props.map((p) => p.player_name))]
+  // Pull today's lineup map alongside the other async loads. Same date logic
+  // as the lineup cron (ET game date). Falls back to empty Map on error.
+  const todayET = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+  const [oppCtx, injuries, propResults, lineupMap] = await Promise.all([
+    buildOppCtx(props),
+    injuriesForGame(uniquePropPlayers, props[0]?.commence_time ?? null),
+    gradeGameProps(props, props[0]?.commence_time ?? null),
+    loadLineupMap(supabase, todayET),
+  ])
+
+  // Extract team names and game time from props (any prop will do)
+  const sample = props[0]
+  const homeTeam = sample?.home_team ?? null
+  const awayTeam = sample?.away_team ?? null
+  const commenceTime = sample?.commence_time ?? null
+
+  const matchupLabel =
+    homeTeam && awayTeam
+      ? `${awayTeam} @ ${homeTeam}`
+      : `Game ${gameId}`
+
+  const lock = props.filter((p) => p.confidence_label === 'LOCK').length
+  const play = props.filter((p) => p.confidence_label === 'PLAY').length
+  const fade = props.filter((p) => p.confidence_label === 'FADE').length
+
+  return (
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 flex flex-col gap-6">
+      <Link
+        href="/sportsbook"
+        className="inline-flex items-center gap-1.5 text-sm text-white/50 hover:text-white transition-colors w-fit focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded"
+      >
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+        </svg>
+        Back to games
+      </Link>
+
+      <PageHero
+        eyebrow={commenceTime ? formatGameTime(commenceTime) : 'Game'}
+        title={homeTeam && awayTeam ? (
+          <span className="flex items-baseline gap-3 flex-wrap">
+            <span>{TEAM_ABBR[awayTeam] ?? awayTeam}</span>
+            <span className="text-white/30 text-2xl sm:text-3xl font-medium">@</span>
+            <span>{TEAM_ABBR[homeTeam] ?? homeTeam}</span>
+          </span>
+        ) : matchupLabel}
+        description={homeTeam && awayTeam ? `${awayTeam} at ${homeTeam} · ${props.length} props scored` : `${props.length} props scored`}
+      >
+        {props.length > 0 && (
+          <div className="grid grid-cols-3 gap-2 sm:gap-3 max-w-xl">
+            <StatTile value={lock} label="LOCK" tone="lock" />
+            <StatTile value={play} label="PLAY" tone="play" />
+            <StatTile value={fade} label="FADE" tone="fade" />
+          </div>
+        )}
+      </PageHero>
+
+      {/* Injury banner */}
+      {injuries.length > 0 && (
+        <div className="flex flex-col gap-2">
+          {injuries
+            .sort((a, b) => {
+              const order = { out: 0, doubtful: 1, questionable: 2 }
+              return order[a.status] - order[b.status]
+            })
+            .map((inj) => {
+              const isOut       = inj.status === 'out'
+              const isDoubtful  = inj.status === 'doubtful'
+              return (
+                <div
+                  key={inj.playerName}
+                  className={[
+                    'flex items-center gap-3 px-4 py-3 rounded-xl border text-sm',
+                    isOut      ? 'bg-red-500/[0.08] border-red-500/25'
+                    : isDoubtful ? 'bg-orange-500/[0.08] border-orange-500/25'
+                    :              'bg-yellow-500/[0.06] border-yellow-500/20',
+                  ].join(' ')}
+                >
+                  <svg className={`w-4 h-4 shrink-0 ${isOut ? 'text-red-400' : isDoubtful ? 'text-orange-400' : 'text-yellow-400'}`}
+                    fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                      d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+                  </svg>
+                  <span className="font-semibold text-white">{inj.playerName}</span>
+                  <span className={[
+                    'text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full',
+                    isOut      ? 'text-red-400 bg-red-500/15'
+                    : isDoubtful ? 'text-orange-400 bg-orange-500/15'
+                    :              'text-yellow-400 bg-yellow-500/10',
+                  ].join(' ')}>
+                    {inj.status}
+                  </span>
+                  <span className="text-white/35 text-xs">
+                    {isOut ? 'Props will not result — player not playing'
+                    : isDoubtful ? 'Unlikely to play — high miss risk'
+                    : 'Game-time decision — monitor before betting'}
+                  </span>
+                </div>
+              )
+            })}
+        </div>
+      )}
+
+      {/* Props list */}
+      {props.length === 0 ? (
+        <div className="py-20 text-center text-white/40 rounded-2xl border border-dashed border-[var(--border-default)]">
+          No props found for this game.
+        </div>
+      ) : (
+        <GamePropsTable props={props} oppCtx={oppCtx} propResults={propResults} lineupMap={lineupMap} />
+      )}
+    </div>
+  )
+}

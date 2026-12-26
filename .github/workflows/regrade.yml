@@ -1,0 +1,25 @@
+name: Regrade past days
+# Manual: re-grade a date range after a grading fix. Repeating it is safe.
+on:
+  workflow_dispatch:
+    inputs:
+      from: { description: 'First ET game date (YYYY-MM-DD)', required: true }
+      to: { description: 'Last ET game date (YYYY-MM-DD)', required: true }
+concurrency: { group: pipeline-regrade, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      VERCEL_APP_URL: ${{ secrets.VERCEL_APP_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      FROM: ${{ inputs.from }}
+      TO: ${{ inputs.to }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12' }
+      - run: pip install requests
+      - name: Regrade
+        working-directory: scripts
+        run: python -m pipeline.regrade --from "$FROM" --to "$TO"
