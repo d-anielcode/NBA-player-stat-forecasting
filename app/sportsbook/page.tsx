@@ -8,6 +8,7 @@ import { getGameDay } from '@/lib/game-day'
 import { uniqueProps } from '@/lib/dedup'
 
 export const revalidate = 0
+export const metadata = { title: 'Sportsbook picks' }
 
 interface GameInfo {
   game_id: string
@@ -113,7 +114,7 @@ async function getData(): Promise<{ games: GameInfo[]; allProps: Prop[]; stale: 
   return { games, allProps: deduped, stale }
 }
 
-export default async function HomePage() {
+export default async function SportsbookHome() {
   const todayET = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
   const [{ games, allProps, stale }, results, lineupMap] = await Promise.all([
     getData(),

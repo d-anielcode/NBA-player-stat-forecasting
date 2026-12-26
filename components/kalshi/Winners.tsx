@@ -1,6 +1,6 @@
 import { CardFooter, CardShell, Figure, STATUS } from '@/components/kalshi/LockCard'
 import { Panel, pct1 } from '@/components/kalshi/LockRecord'
-import { cents, dayLabel, EmptyNote, signedPct, team, tipTime } from '@/components/ModelPicks'
+import { cents, dayLabel, signedPct, team, TextLink, tipTime } from '@/components/ModelPicks'
 import { Reveal } from '@/components/motion/Reveal'
 import { breakEven } from '@/lib/kalshi/ladder'
 import { profitPer100 } from '@/lib/kalshi/locks'
@@ -70,27 +70,32 @@ export function WinnerRecord({ rows, ok }: { rows: WinnerRow[]; ok: boolean }) {
 }
 
 export function Winners({ board: b }: { board: WinnerBoard }) {
+  const r = summarizeRecord(b.rows)
   return (
     <section aria-labelledby="winners" className="flex flex-col gap-3">
-      <div>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 id="winners" className="text-lg font-bold text-white">Heavy favourites to win <span className="ml-1 rounded-md border border-white/15 bg-white/[0.06] px-2 py-0.5 align-middle text-[11px] font-bold text-white/70">Trial</span></h2>
-        <p className="mt-1 text-sm text-white/55">
-          Teams priced 90–97¢ to win, saved in the last {WINNER_RULE.windowHours} hours before tip. Kept apart from the LOCK record.
-        </p>
+        <TextLink href="/markets/performance#team-winners">Trial record</TextLink>
       </div>
       {b.cards.length > 0 ? (
         <Reveal className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {b.cards.map((c) => <WinnerCard key={c.ticker} card={c} />)}
         </Reveal>
-      ) : !b.live ? (
-        <EmptyNote title="Kalshi isn’t answering right now">This page tries again by itself every minute.</EmptyNote>
       ) : (
-        <EmptyNote title="No team is a big enough favourite">
-          {b.closest && <>The closest is {b.closest.team} at {cents(b.closest.price)}{b.closest.tip && `, ${tipTime(b.closest.tip)}`}. </>}
-          Most days have none. Last season they came mostly in March and April.
-        </EmptyNote>
+        <p className="rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.02] px-4 py-3 text-sm text-white/65">
+          {!b.live ? 'Kalshi isn’t answering right now. This page tries again by itself every minute.' : <>
+            No team is priced 90–97¢ to win.
+            {b.closest && <> The closest is {b.closest.team} at {cents(b.closest.price)}{b.closest.tip && `, ${tipTime(b.closest.tip)}`}.</>}
+            {' '}Most days have none.
+          </>}
+        </p>
       )}
-      <WinnerRecord rows={b.rows} ok={b.recordOk} />
+      <p className="max-w-3xl text-xs leading-relaxed text-white/50">
+        {r.n > 0
+          ? <>{r.wins} of {r.n} have won so far, {pct1(r.staked / r.n)} needed to break even.</>
+          : <>No results yet.</>}
+        {' '}In a replay, {B.hits} of {B.picks} past teams won and {pct1(B.break_even)} was needed. Let the live record build up before putting money on these.
+      </p>
     </section>
   )
 }

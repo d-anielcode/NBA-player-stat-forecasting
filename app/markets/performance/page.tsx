@@ -61,7 +61,7 @@ export default async function MarketsPerformance() {
       <KalshiLockRecord rows={rows} ok={ok} />
 
       <section aria-labelledby="team-winners" className="flex flex-col gap-3">
-        <h2 id="team-winners" className="text-lg font-bold text-white">Heavy favourites to win</h2>
+        <h2 id="team-winners" className="scroll-mt-20 text-lg font-bold text-white">Heavy favourites to win</h2>
         <WinnerRecord rows={winners.value} ok={winners.ok} />
         <RecentLocks rows={winners.value} title="Every team saved" />
       </section>

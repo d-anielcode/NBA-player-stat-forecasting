@@ -1,25 +1,30 @@
-// Sportsbook mode lives at the existing routes; Prediction Markets mode under /markets.
+// Kalshi mode is the home page plus everything under /markets; Sportsbook mode is the rest.
 export type Mode = 'sportsbook' | 'markets'
 
 export const MARKETS_PREFIX = '/markets'
-/** Tabs that exist in both modes (sportsbook paths). */
-export const SHARED_TABS = ['/', '/feed', '/edge', '/trends', '/props', '/performance'] as const
+export const HOME: Record<Mode, string> = { markets: '/', sportsbook: '/sportsbook' }
+/** Tabs that exist in both modes (sportsbook paths), besides each mode's home. */
+export const SHARED_TABS = ['/feed', '/edge', '/trends', '/props', '/performance'] as const
 
-export function modeOf(pathname: string): Mode {
-  return pathname === MARKETS_PREFIX || pathname.startsWith(`${MARKETS_PREFIX}/`) ? 'markets' : 'sportsbook'
+const under = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`)
+
+/** Null for pages both modes link to (a player, the status page): they keep the mode you came from. */
+export function modeOf(pathname: string): Mode | null {
+  if (pathname === HOME.markets || under(pathname, MARKETS_PREFIX)) return 'markets'
+  return [HOME.sportsbook, '/game', ...SHARED_TABS].some((base) => under(pathname, base)) ? 'sportsbook' : null
 }
 
-/** A sportsbook tab href as it appears in `mode`. */
+/** A tab ('/' or one of SHARED_TABS) as it appears in `mode`. */
 export function tabHref(href: string, mode: Mode): string {
-  if (mode === 'sportsbook') return href
-  return href === '/' ? MARKETS_PREFIX : `${MARKETS_PREFIX}${href}`
+  if (href === '/') return HOME[mode]
+  return mode === 'sportsbook' ? href : `${MARKETS_PREFIX}${href}`
 }
 
-/** Same tab in the other mode; pages without a counterpart go to the other mode's home. */
-export function counterpartPath(pathname: string): string {
-  if (modeOf(pathname) === 'markets') {
-    const rest = pathname.slice(MARKETS_PREFIX.length) || '/'
-    return (SHARED_TABS as readonly string[]).includes(rest) ? rest : '/'
-  }
-  return (SHARED_TABS as readonly string[]).includes(pathname) ? tabHref(pathname, 'markets') : MARKETS_PREFIX
+export const isTabActive = (href: string, pathname: string) =>
+  href === HOME.markets ? pathname === href : under(pathname, href)
+
+/** The same tab in mode `to`; pages without a counterpart go to that mode's home. */
+export function counterpartPath(pathname: string, to: Mode): string {
+  const base = under(pathname, MARKETS_PREFIX) ? pathname.slice(MARKETS_PREFIX.length) : pathname
+  return (SHARED_TABS as readonly string[]).includes(base) ? tabHref(base, to) : HOME[to]
 }

@@ -1,11 +1,11 @@
 import { getLockBoard } from '@/lib/kalshi/locks-data'
 import { getWinnerBoard } from '@/lib/kalshi/winners-data'
 import { slateDay } from '@/lib/kalshi/live'
-import { KALSHI_BACKTEST, RULE } from '@/lib/kalshi/locks'
+import { RULE } from '@/lib/kalshi/locks'
 import { dayLabel, EmptyNote, MarketsHeader, PriceStamp, TextLink, tipTime } from '@/components/ModelPicks'
 import { AutoRefresh } from '@/components/AutoRefresh'
 import { LockCard } from '@/components/kalshi/LockCard'
-import { KalshiLockRecord } from '@/components/kalshi/LockRecord'
+import { KalshiLockRecord, pct1 } from '@/components/kalshi/LockRecord'
 import { RecentLocks } from '@/components/kalshi/RecentLocks'
 import { Winners } from '@/components/kalshi/Winners'
 import { StatTile } from '@/components/layout/StatTile'
@@ -13,28 +13,30 @@ import { Reveal } from '@/components/motion/Reveal'
 import { summarizeRecord } from '@/lib/kalshi/model-picks'
 
 export const dynamic = 'force-dynamic'
-export const metadata = { title: 'Kalshi LOCKs' }
 
-export default async function MarketsHome() {
+export default async function KalshiHome() {
   const [board, winners] = await Promise.all([getLockBoard(), getWinnerBoard()])
-  const { cards, date } = board
-  const today = date === slateDay()
+  const { date } = board
+  const cards = [...board.cards].sort((a, b) => (a.tip ?? '9').localeCompare(b.tip ?? '9'))
   const record = summarizeRecord(board.rows)
   const early = cards.filter((c) => c.status === 'preview').length
-  const when = today ? 'Today’s' : `${dayLabel(date)}’s`
+  const known = cards.length > 0 || (board.live && board.historyOk)
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-6 sm:px-6">
       <AutoRefresh />
       <MarketsHeader
-        title={`${when} Kalshi LOCKs`}
-        description="The safest player contracts on Kalshi: easy numbers the player clears almost every night, where the market agrees."
+        title={`${date === slateDay() ? 'Today’s' : `${dayLabel(date)}’s`} Kalshi picks`}
+        description="The safest NBA contracts on Kalshi, with the price to buy at. Safe isn’t guaranteed, so check the record before you bet."
       >
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <StatTile value={cards.length === 0 && !(board.live && board.historyOk) ? null : cards.length} label={early === cards.length && early > 0 ? 'Early looks' : 'LOCKs'} hint={`Up to ${RULE.perDay} a day`} tone="lock" />
-          <StatTile display={record.n ? `${record.wins}-${record.n - record.wins}` : <span className="text-white/30">—</span>} label="Live record" hint={record.n ? undefined : board.recordOk ? 'Starts next game day' : 'Not loading right now'} tone="neutral" />
-          <StatTile value={KALSHI_BACKTEST.hit_rate * 100} decimals={1} suffix="%" label="Replay hit rate" hint={`${KALSHI_BACKTEST.picks} past picks`} tone="neutral" />
-          <StatTile value={KALSHI_BACKTEST.break_even * 100} decimals={1} suffix="%" label="Break-even rate" hint="Needed at those prices" tone="neutral" />
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 [&>*:last-child]:hidden sm:[&>*:last-child]:block">
+          <StatTile value={known ? cards.length : null} label={early > 0 && early === cards.length ? 'Early looks' : 'LOCKs'} hint={`Up to ${RULE.perDay} a day`} tone="lock" />
+          <StatTile
+            display={record.n ? `${record.wins}-${record.n - record.wins}` : <span className="text-white/30">—</span>}
+            label="LOCK record"
+            hint={record.n ? `${pct1(record.winRate!)} hit, ${pct1(record.staked / record.n)} needed to break even` : board.recordOk ? 'First results after the next games' : 'Not loading right now'}
+          />
+          <StatTile display={board.nextTip ? <span className="text-xl sm:text-2xl">{tipTime(board.nextTip)}</span> : <span className="text-white/30">—</span>} label="Next tip-off" hint="LOCKs are saved before tip" />
         </div>
         <PriceStamp at={board.fetchedAt} live={board.live} />
       </MarketsHeader>
@@ -46,7 +48,7 @@ export default async function MarketsHome() {
         </div>
         {early > 0 && (
           <p className="text-sm text-white/55">
-            Early looks can still change. They’re saved as LOCKs in the hours before tip, at the main refresh between 5 and 6 PM ET.
+            Early looks can still change. They’re saved as LOCKs in the hours before tip.
           </p>
         )}
         {cards.length > 0 ? (
@@ -72,7 +74,7 @@ export default async function MarketsHome() {
 
       <Winners board={winners} />
       <KalshiLockRecord rows={board.rows} ok={board.recordOk} />
-      <RecentLocks rows={board.rows.filter((r) => r.game_date !== date || r.result != null)} limit={10} />
+      <RecentLocks rows={board.rows.filter((r) => r.game_date !== date || r.result != null)} limit={5} />
 
       <section aria-labelledby="how" className="flex flex-col gap-3">
         <h2 id="how" className="text-lg font-bold text-white">What makes a LOCK</h2>

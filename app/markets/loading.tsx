@@ -1,6 +1,6 @@
 import { CardSkeleton, HeroSkeleton } from '@/components/layout/Skeletons'
 
-// Covers /markets and every page under it. Their titles differ, so the title
+// Covers every page under /markets. Their titles differ, so the title
 // is a placeholder bar under the shared eyebrow.
 export default function Loading() {
   return (

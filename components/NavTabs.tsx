@@ -2,7 +2,8 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { modeOf, tabHref } from '@/lib/mode'
+import { useMode } from '@/components/ModeProvider'
+import { isTabActive, tabHref } from '@/lib/mode'
 
 const TABS = [
   { label: 'Home',        href: '/' },
@@ -15,13 +16,13 @@ const TABS = [
 
 export function NavTabs() {
   const pathname = usePathname()
-  const mode = modeOf(pathname)
+  const mode = useMode()
 
   return (
     <nav className="hidden md:flex items-center">
       {TABS.map(({ label, href: base }) => {
         const href = tabHref(base, mode)
-        const isActive = href === '/' || href === '/markets' ? pathname === href : pathname.startsWith(href)
+        const isActive = isTabActive(href, pathname)
         return (
           <Link
             key={href}

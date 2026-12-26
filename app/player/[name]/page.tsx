@@ -3,7 +3,7 @@ import { ConfidenceBadge } from '@/components/ConfidenceBadge'
 import { PropReasonChips } from '@/components/PropReasonChips'
 import { StatChart } from '@/components/StatChart'
 import { PropSparkline } from '@/components/PropSparkline'
-import Link from 'next/link'
+import { PlayerBackLink } from '@/components/PlayerBackLink'
 import { notFound } from 'next/navigation'
 import { PageHero } from '@/components/layout/PageHero'
 import { StatTile } from '@/components/layout/StatTile'
@@ -434,12 +434,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ name: s
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 flex flex-col gap-8">
 
-      <Link href="/props" className="inline-flex items-center gap-1.5 text-sm text-white/50 hover:text-white transition-colors w-fit rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-        </svg>
-        Back to props
-      </Link>
+      <PlayerBackLink />
 
       <PageHero
         eyebrow={[team, opponent ? `vs ${opponent}${isHomeTonight !== null ? (isHomeTonight ? ' (home)' : ' (away)') : ''}` : null].filter(Boolean).join(' · ') || 'Player'}

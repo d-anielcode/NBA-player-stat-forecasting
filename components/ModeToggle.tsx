@@ -2,28 +2,24 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { modeOf, counterpartPath, type Mode } from '@/lib/mode'
+import { useMode } from '@/components/ModeProvider'
+import { counterpartPath } from '@/lib/mode'
 
-// "Prediction" only on wide screens: the desktop header has no room for it next to 7 tabs.
-const LABEL: Record<Mode, React.ReactNode> = {
-  sportsbook: 'Sportsbook',
-  markets: <><span className="hidden xl:inline">Prediction </span>Markets</>,
-}
+const MODES = [{ mode: 'markets', label: 'Kalshi' }, { mode: 'sportsbook', label: 'Sportsbook' }] as const
 
 export function ModeToggle() {
   const pathname = usePathname()
-  const mode = modeOf(pathname)
-  const other = counterpartPath(pathname)
+  const current = useMode()
   return (
     <div className="flex items-center whitespace-nowrap rounded-full border border-white/10 p-0.5 text-xs font-semibold">
-      {(['sportsbook', 'markets'] as const).map((m) =>
-        m === mode ? (
-          <span key={m} aria-current="page" className="rounded-full bg-primary/20 px-3 py-1 text-[var(--text-primary)]">
-            {LABEL[m]}
+      {MODES.map(({ mode, label }) =>
+        mode === current ? (
+          <span key={mode} aria-current="true" className="rounded-full bg-primary/20 px-3 py-1 text-[var(--text-primary)]">
+            {label}
           </span>
         ) : (
-          <Link key={m} href={other} className="rounded-full px-3 py-1 text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]">
-            {LABEL[m]}
+          <Link key={mode} href={counterpartPath(pathname, mode)} className="rounded-full px-3 py-1 text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]">
+            {label}
           </Link>
         ),
       )}
