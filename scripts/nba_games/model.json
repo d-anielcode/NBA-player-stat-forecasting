@@ -1,0 +1,129 @@
+{
+ "trained_through": "2026-12-23",
+ "games": 19448,
+ "coef": [
+  -0.01203,
+  0.56502,
+  0.31548,
+  2.57196,
+  0.06095,
+  -0.08452
+ ],
+ "unseen": {
+  "home -11.5": {
+   "picks": 4,
+   "hit": 0.75,
+   "expected": 0.8188
+  },
+  "away -8.5": {
+   "picks": 3,
+   "hit": 1.0,
+   "expected": 0.8136
+  },
+  "home -8.5": {
+   "picks": 13,
+   "hit": 0.9231,
+   "expected": 0.8446
+  },
+  "away -5.5": {
+   "picks": 28,
+   "hit": 0.8929,
+   "expected": 0.8302
+  },
+  "home -5.5": {
+   "picks": 86,
+   "hit": 0.9302,
+   "expected": 0.8378
+  },
+  "away -2.5": {
+   "picks": 110,
+   "hit": 0.9091,
+   "expected": 0.8458
+  },
+  "home -2.5": {
+   "picks": 317,
+   "hit": 0.8896,
+   "expected": 0.8481
+  },
+  "away win": {
+   "picks": 224,
+   "hit": 0.9107,
+   "expected": 0.8542
+  },
+  "home win": {
+   "picks": 552,
+   "hit": 0.8659,
+   "expected": 0.8601
+  },
+  "away +2.5": {
+   "picks": 391,
+   "hit": 0.8875,
+   "expected": 0.8599
+  },
+  "home +2.5": {
+   "picks": 842,
+   "hit": 0.8634,
+   "expected": 0.8691
+  },
+  "away +5.5": {
+   "picks": 754,
+   "hit": 0.8806,
+   "expected": 0.8697
+  },
+  "home +5.5": {
+   "picks": 1443,
+   "hit": 0.8843,
+   "expected": 0.8798
+  },
+  "away +8.5": {
+   "picks": 1280,
+   "hit": 0.8773,
+   "expected": 0.8793
+  },
+  "home +8.5": {
+   "picks": 2174,
+   "hit": 0.879,
+   "expected": 0.8908
+  },
+  "away +11.5": {
+   "picks": 1756,
+   "hit": 0.8855,
+   "expected": 0.8977
+  },
+  "home +11.5": {
+   "picks": 2681,
+   "hit": 0.8985,
+   "expected": 0.9112
+  },
+  "away +14.5": {
+   "picks": 2532,
+   "hit": 0.8934,
+   "expected": 0.9007
+  },
+  "home +14.5": {
+   "picks": 3348,
+   "hit": 0.9059,
+   "expected": 0.9198
+  },
+  "away +17.5": {
+   "picks": 3330,
+   "hit": 0.9006,
+   "expected": 0.9101
+  },
+  "home +17.5": {
+   "picks": 3886,
+   "hit": 0.9225,
+   "expected": 0.9322
+  },
+  "away +20.5": {
+   "picks": 3898,
+   "hit": 0.9123,
+   "expected": 0.9258
+  },
+  "home +20.5": {
+   "picks": 4201,
+   "hit": 0.9345,
+   "expected": 0.9474
+  }
+ }
+}

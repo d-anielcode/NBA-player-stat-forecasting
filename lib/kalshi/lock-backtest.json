@@ -1,0 +1,12 @@
+{
+  "start": "2026-01-23",
+  "end": "2026-12-21",
+  "days": 81,
+  "picks": 180,
+  "hits": 174,
+  "hit_rate": 0.9667,
+  "break_even": 0.944,
+  "roi": 0.024,
+  "perfect_days": 75,
+  "entry_minutes": 120
+}

@@ -1,12 +1,13 @@
 {
   "crons": [
-    {
-      "path": "/api/props",
-      "schedule": "0 12 * * *"
-    },
-    {
-      "path": "/api/enrich",
-      "schedule": "10 12 * * *"
-    }
+    { "path": "/api/slate-refresh",                 "schedule": "15 5 * * *" },
+    { "path": "/api/results-refresh",               "schedule": "30 9 * * *" },
+    { "path": "/api/slate-refresh",                 "schedule": "20 14 * * *" },
+    { "path": "/api/slate-refresh?before=180",      "schedule": "30 16 * * *" },
+    { "path": "/api/slate-refresh?before=180",      "schedule": "30 19 * * *" },
+    { "path": "/api/slate-refresh?before=180",      "schedule": "20 22 * * *" },
+    { "path": "/api/slate-refresh?before=180",      "schedule": "0 1 * * *" },
+    { "path": "/api/player-bias?action=analyze",    "schedule": "0 6 * * 0" },
+    { "path": "/api/opponent-leaks?action=analyze", "schedule": "30 6 * * 0" }
   ]
 }
